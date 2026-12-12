@@ -866,8 +866,13 @@ async function loadProfiles() {
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.profiles) && data.profiles.length) PROFILES.list = data.profiles;
-      STATUS.enabled = data.status === true;
-      STATUS.start = data.status_start === true;
+      // The Desk screen (config.json "desk") takes the Status screen's place: same drawer entry,
+      // same #status link, same start-screen rule.
+      STATUS.desk = data.desk === true && typeof PhoneDesk !== "undefined";
+      STATUS.enabled = data.status === true || STATUS.desk;
+      STATUS.start = data.status_start === true || (STATUS.desk && data.status !== true);
+      $("mode-status").textContent = STATUS.desk ? "Desk" : "Status";
+      $("status-title").textContent = STATUS.desk ? "Desk" : "Status";
       CLOCK.setting = data.clock === "24h" || data.clock === "12h" ? data.clock : "";
       $("mode-status").hidden = !STATUS.enabled;
     }
@@ -1525,6 +1530,11 @@ const STATUS = { enabled: false, start: false, cards: [], updated: "", stale: fa
 const STATUS_DOT = { ok: "unread", warn: "approval", bad: "bad", info: "off" };
 
 async function loadStatus() {
+  if (STATUS.desk) {
+    await PhoneDesk.load();
+    if (!$("status-screen").hidden) PhoneDesk.rerender();
+    return;
+  }
   const seq = ++STATUS.seq;
   try {
     const res = await api("/phone-api/status");
@@ -1616,6 +1626,7 @@ function openStatusLink(link) {
 
 function renderStatus() {
   const root = $("status-list");
+  if (STATUS.desk) return void PhoneDesk.render(root);
   const scroll = root.scrollTop;
   root.textContent = "";
   if (STATUS.note) {
@@ -1655,7 +1666,9 @@ function renderStatusSheet() {
   body.textContent = "";
   const note = document.createElement("p");
   note.className = "sheet-note";
-  note.textContent = "Read-only. Refreshes every minute while open. Tap a card to open its chat; under Recent alerts, tap an alert to open the chat it came from.";
+  note.textContent = STATUS.desk
+    ? "From Hermes Desk on the Mac. Refreshes every 15 seconds while open. Tap a recap or chat to open it; tap a task or Focus item for its options."
+    : "Read-only. Refreshes every minute while open. Tap a card to open its chat; under Recent alerts, tap an alert to open the chat it came from.";
   body.append(note);
 }
 
@@ -1668,7 +1681,7 @@ function showStatus() {
     STATUS.timer = setInterval(() => {
       if ($("status-screen").hidden) { clearInterval(STATUS.timer); STATUS.timer = null; return; }
       if (!document.hidden) loadStatus();
-    }, 60000);
+    }, STATUS.desk ? 15000 : 60000);
   }
 }
 

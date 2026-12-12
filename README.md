@@ -107,6 +107,7 @@ Written by the installer. Edit it by hand to change alerts; the alerts block is 
 | `hermes_home` | Hermes home. Default `~/.hermes`. |
 | `desktop_image_refs` | `true` also adds the phone's `@image:` lines to messages sent into Desktop chats on Hermes v0.22+, for Desktops older than v0.22 that show only those. Off by default: with it on, the model may get each picture twice. Read on each send. |
 | `status` | Optional Status screen, e.g. `{"enabled": true}`. Off when missing. When on, it is first in the side panel and the screen the app opens on (unless `"start": false`). It shows cards from a local file (`"file"`, default `status-cards.json` here) that something on this Mac writes, plus two cards of the proxy's own: Recent alerts and cron jobs whose last run failed. Read on each request. See "Status screen" below. |
+| `desk` | Optional Desk screen, e.g. `{"enabled": true, "command": ["/path/to/helper"]}`. Off when missing. When on, it takes the Status screen's place (drawer entry "Desk", the same start-screen rule). The proxy runs your own helper for its data and actions. See "Desk screen" below. |
 | `alerts.channel` | `webpush`, `telegram`, `homeassistant` or `none`. |
 | `alerts.chat_id` | Telegram chat id. Empty means your Hermes home channel (`TELEGRAM_HOME_CHANNEL`, set with `/sethome`). |
 | `alerts.notify` | Home Assistant notify service, e.g. `mobile_app_my_iphone`. Uses `HASS_URL` and `HASS_TOKEN` from `.env`. |
@@ -140,6 +141,15 @@ A read-only screen of cards, one per thing worth a glance. It is off until `conf
 ```
 
 `state` is `ok`, `warn`, `bad` or `info`. `link` (optional) opens a chat (`#s=…`), a cron job (`#cron=<id>&p=<profile>`), `#cron` or `#bots`; any other link is dropped. Text is shown as plain text, never as HTML. Up to 12 cards, 8 lines each. If `updated` is more than 5 minutes old, the screen says the writer may have stopped. The page refreshes it every minute while it is open.
+
+### Desk screen
+
+For owners who run a desk app on the Mac (a to-do list plus a feed of what Hermes sent). It replaces the Status screen with four tabs: **Recaps**, **Chats**, **My list** and **Focus**. `config.json` names a local helper; the proxy runs it with one extra argument, no shell, with a time limit:
+
+- `<command...> snapshot` prints the screen's JSON: `recaps`, `chats`, `list`, `focus` (see `page/desk.js` for the fields it reads). The proxy adds the Status screen's **Recent alerts** and **Cron jobs** cards, shown at the end of Recaps.
+- `<command...> action` reads one JSON object on stdin (`{"action": "...", ...}`) and prints `{"ok": true}` or `{"ok": false, "error": "..."}`. The page sends `recap_read`, `chat_seen`, `task_add`, `task_update`, `focus`, `catchup` and `rerank`; the helper decides what each does.
+
+The helper's output is shown as plain text, never as HTML. The log names an action but never its content. The page refreshes the screen every 15 seconds while it is open.
 
 ## Security
 

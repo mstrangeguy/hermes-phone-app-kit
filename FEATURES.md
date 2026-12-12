@@ -86,6 +86,13 @@ Store app and no cloud service. Setup and settings: [README.md](README.md).
 - **Recent alerts card**: your last 10 alerts with date and time, and which ones didn't arrive.
   Tap one to open the chat it came from.
 
+## Desk screen (optional)
+
+- **Replaces Status** when your Mac runs a desk app: Recaps of what Hermes sent (with **Catch me up**,
+  a short summary whose items open their chats), **Chats** by state (needs you, working, in background,
+  paused, finished), **My list** (add, check off, My Day) and **Focus** (Done, Snooze, Re-rank all).
+- Recent alerts and failed cron jobs move to the end of Recaps.
+
 ## Security
 
 - **Tailscale only.** No public address; every request must come from your own Tailscale login.

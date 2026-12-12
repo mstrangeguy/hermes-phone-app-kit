@@ -947,3 +947,76 @@ div.status-card { cursor: default; }
 .status-lines li { margin: 2px 0; overflow-wrap: anywhere; }
 .status-lines li.status-link { color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
 .status-stale { color: #f59e0b; }
+
+/* --- Desk screen (config.json "desk"; replaces Status) ----------------------- */
+.desk-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; margin: 0 0 6px; padding: 6px 8px; background: var(--sidebar, var(--bg)); }
+.desk-tab { flex: 1; padding: 7px 0; border: 0; border-radius: 8px; background: var(--muted); color: var(--muted-fg); font-size: 13px; }
+.desk-tab.on { background: var(--popover); color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border); }
+.desk-badge { display: inline-block; min-width: 16px; margin-left: 5px; padding: 0 4px; border-radius: 99px; background: #f59e0b; color: #161616; font-size: 10.5px; font-weight: 700; line-height: 16px; }
+.desk-pane { padding: 0 0 8px; }
+.desk-group { padding: 12px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-fg); }
+.desk-group.g-needs, .desk-group.g-now { color: #f59e0b; }
+.desk-group.g-working { color: var(--primary); }
+.desk-group.g-background { color: #a78bfa; }
+.desk-group.g-done { color: #3fb950; }
+.desk-pad { padding: 4px 12px; }
+.desk-dim { color: var(--muted-fg); font-size: 12px; }
+.desk-card { margin: 4px 8px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); }
+.desk-catch { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.desk-catch .name { font-weight: 600; }
+.desk-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.desk-btn { border: 1px solid var(--border); border-radius: 8px; background: var(--muted); color: var(--fg); padding: 6px 11px; font-size: 13px; }
+.desk-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 600; }
+.desk-mini { margin-top: 4px; border: 0; background: none; color: var(--muted-fg); font-size: 12px; padding: 2px 0; }
+.desk-catchlist { margin: 8px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.4; }
+.desk-catchlist li { padding: 6px 4px; border-radius: 8px; }
+.desk-catchlist li.go { cursor: pointer; }
+.desk-catchlist li.go:active { background: var(--muted); }
+.desk-catchlist li.opened { opacity: .55; }
+.desk-recap .row, .desk-chat .row, .desk-task .row, .desk-focus .row { align-items: center; }
+.desk-time { flex: none; font-size: 12px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.desk-recap.unread .desk-time { color: var(--primary); font-weight: 600; }
+.desk-recap.read { opacity: .62; }
+.desk-src { font-size: 12.5px !important; color: var(--muted-fg); font-weight: 500; }
+.desk-kind { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; padding: 0 5px; line-height: 16px; border-radius: 4px; }
+.desk-kind.k-you { background: #f59e0b33; color: #f59e0b; }
+.desk-kind.k-alert { background: #f8514930; color: var(--danger); }
+.desk-kind.k-done { background: #3fb95030; color: #3fb950; }
+.desk-kind.k-fyi { color: var(--muted-fg); box-shadow: inset 0 0 0 1px var(--border); }
+.desk-head { margin-top: 2px; font-weight: 600; font-size: 14px; }
+.desk-body { margin-top: 1px; font-size: 13px; color: var(--muted-fg); }
+.desk-state { flex: none; font-size: 11.5px; font-weight: 600; color: var(--muted-fg); }
+.desk-chat.st-needs .desk-state { color: #f59e0b; }
+.desk-chat.st-working .desk-state { color: var(--primary); }
+.desk-chat.st-background .desk-state { color: #a78bfa; }
+.desk-chat.st-done .desk-state { color: #3fb950; }
+.desk-step { margin-top: 2px; font-size: 13px; }
+.desk-bar { display: flex; gap: 2px; height: 4px; margin: 6px 0 4px; }
+.desk-bar span { flex: 1; border-radius: 2px; background: var(--border); }
+.desk-bar .s-c { background: #3fb950; }
+.desk-bar .s-y { background: none; box-shadow: inset 0 0 0 1.5px #f59e0b; }
+.desk-bar .s-p { background: none; box-shadow: inset 0 0 0 1.5px var(--muted-fg); }
+.desk-bar .s-w { background: var(--primary); }
+.desk-bar .s-v { background: #a78bfa; }
+.desk-bar .s-e { background: var(--danger); }
+.desk-add { margin: 4px 8px 6px; }
+.desk-add input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; background: none; color: var(--fg); font-size: 16px; }
+.desk-add input:focus { outline: none; border-style: solid; border-color: var(--primary); }
+.desk-chips { display: flex; gap: 6px; padding: 2px 10px 4px; }
+.desk-chip { border: 1px solid var(--border); border-radius: 99px; background: none; color: var(--muted-fg); padding: 3px 12px; font-size: 13px; }
+.desk-chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.desk-check { flex: none; width: 22px; height: 22px; margin: 0; padding: 0; border: 1.8px solid var(--muted-fg); border-radius: 50%; background: none; }
+.desk-task.done .desk-check { background: #3fb950; border-color: #3fb950; }
+.desk-task.done .name { text-decoration: line-through; color: var(--muted-fg); }
+.desk-star { flex: none; border: 0; background: none; color: var(--muted-fg); font-size: 18px; padding: 0 2px; }
+.desk-star.on { color: #f59e0b; }
+.desk-pill { flex: none; font-size: 11px; padding: 0 7px; line-height: 18px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted-fg); }
+.desk-pill.late { color: var(--danger); box-shadow: inset 0 0 0 1px #f8514966; }
+.desk-pill.due { color: #f59e0b; box-shadow: inset 0 0 0 1px #f59e0b66; }
+.desk-substep { display: block; width: 100%; text-align: left; margin: 2px 0 0 32px; padding: 5px 0; border: 0; background: none; color: var(--fg); font-size: 13.5px; }
+.desk-substep::before { content: "\25A2  "; color: var(--muted-fg); }
+.desk-substep.ok { color: var(--muted-fg); text-decoration: line-through; }
+.desk-substep.ok::before { content: "\2611  "; }
+.desk-note { margin: 4px 0 0 32px; }
+.desk-srcchip { flex: none; font-size: 10px; font-weight: 700; padding: 0 5px; line-height: 16px; border-radius: 4px; background: var(--muted); color: var(--muted-fg); }
+.desk-srcchip.src-mail { color: #4ea1f7; } .desk-srcchip.src-teams { color: #8b8cf0; } .desk-srcchip.src-cal { color: #3fb950; } .desk-srcchip.src-board { color: #f59e0b; }

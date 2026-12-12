@@ -219,6 +219,7 @@ STATIC = {
     "/app.js": ("page/app.js", "text/javascript; charset=utf-8"),
     "/lists.js": ("page/lists.js", "text/javascript; charset=utf-8"),
     "/chatparts.js": ("page/chatparts.js", "text/javascript; charset=utf-8"),
+    "/desk.js": ("page/desk.js", "text/javascript; charset=utf-8"),
     "/app.css": ("page/app.css", "text/css; charset=utf-8"),
     "/vendor/marked.umd.js": ("page/vendor/marked.umd.js", "text/javascript; charset=utf-8"),
     "/vendor/purify.min.js": ("page/vendor/purify.min.js", "text/javascript; charset=utf-8"),
@@ -1215,7 +1216,7 @@ def serve_profiles(client, lines):
     if key_refused(client, lines):
         return
     status = status_settings()
-    body = {"profiles": served_profiles(), "status": status is not None,
+    body = {"profiles": served_profiles(), "status": status is not None, "desk": desk_settings() is not None,
             # Status is the screen the app opens on, unless "start": false.
             "status_start": status is not None and status.get("start") is not False,
             "clock": clock_setting()}
@@ -1902,6 +1903,96 @@ def alerts_card(now=None):
             "lines": lines, "line_links": links, "link": ""}
 
 
+# --- Desk screen ---------------------------------------------------------------
+# Optional. config.json "desk": {"enabled": true, "command": ["/path/to/helper", ...]}
+# replaces the Status screen with a Desk screen: recaps of what Hermes sent, the
+# chats and their state, a to-do list and a ranked list (the owner's own desk app
+# supplies all four). The proxy runs the helper with one extra argument:
+#   <command...> snapshot          stdout: the screen's JSON
+#   <command...> action  < JSON    stdout: {"ok": ...}
+# No shell, no network; the helper runs as this user with a time limit. The proxy
+# adds the Status screen's own two cards (Recent alerts, Cron jobs) to the snapshot.
+
+DESK_PATH = "/phone-api/desk"
+DESK_ACTION_PATH = "/phone-api/desk/action"
+DESK_SNAPSHOT_TIMEOUT = 20
+DESK_ACTION_TIMEOUT = 120  # an action may ask the model for a summary
+DESK_OUT_MAX = 2 * 1024 * 1024
+DESK_IN_MAX = 16 * 1024
+
+
+def desk_settings():
+    """The desk block when the screen is on and has a usable command, else None. Read on each request."""
+    block = load_settings().get("desk")
+    if not isinstance(block, dict) or block.get("enabled") is not True:
+        return None
+    cmd = block.get("command")
+    if not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) and c for c in cmd):
+        return None
+    return block
+
+
+def run_desk(mode, payload=None):
+    """(ok, dict) from the desk helper. Never raises."""
+    block = desk_settings()
+    if block is None:
+        return False, {"error": "The Desk screen is turned off on the Mac."}
+    cmd = [os.path.expanduser(c) for c in block["command"]] + [mode]
+    try:
+        proc = subprocess.run(cmd, input=json.dumps(payload or {}).encode("utf-8"), capture_output=True,
+                              timeout=DESK_ACTION_TIMEOUT if mode == "action" else DESK_SNAPSHOT_TIMEOUT,
+                              cwd=ROOT, check=False)
+    except subprocess.TimeoutExpired:
+        return False, {"error": "The Desk helper took too long."}
+    except OSError as exc:
+        return False, {"error": "The Desk helper could not start: %s" % exc.strerror}
+    out = proc.stdout[:DESK_OUT_MAX + 1]
+    if len(out) > DESK_OUT_MAX:
+        return False, {"error": "The Desk helper sent too much."}
+    try:
+        data = json.loads(out.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return False, {"error": "The Desk helper sent no JSON (exit %s)." % proc.returncode}
+    if not isinstance(data, dict):
+        return False, {"error": "The Desk helper sent no JSON object."}
+    return True, data
+
+
+def serve_desk(client, lines):
+    if key_refused(client, lines):
+        return
+    ok, data = run_desk("snapshot")
+    if not ok:
+        send_response(client, 502, "Bad Gateway", json.dumps({"error": {"code": "desk_failed", "message": data["error"]}}),
+                      "application/json")
+        return
+    data["phone_cards"] = [alerts_card(), cron_failed_card(served_profiles())]
+    send_response(client, 200, "OK", json.dumps(data), "application/json")
+
+
+def serve_desk_action(client, lines, leftover):
+    if key_refused(client, lines):
+        return
+    try:
+        raw = read_body(client, lines, leftover)
+        if len(raw) > DESK_IN_MAX:
+            raise ValueError("too big")
+        body = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        json_error(client, 400, "Bad Request", "bad_request", "Send one JSON object")
+        return
+    if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+        json_error(client, 400, "Bad Request", "bad_request", "Send one JSON object with an action")
+        return
+    # Logged without its content (task text, ids).
+    log("desk action: %s" % re.sub(r"[^a-z_]", "", body["action"])[:30])
+    ok, data = run_desk("action", body)
+    if not ok:
+        json_error(client, 502, "Bad Gateway", "desk_failed", data["error"])
+        return
+    send_response(client, 200, "OK", json.dumps(data), "application/json")
+
+
 def status_body():
     block = status_settings()
     if block is None:
@@ -2427,9 +2518,9 @@ AUTH_PREFIX = "/phone-api/auth/"
 LOCAL_API = (BUSY_PATH, ACTIVE_PATH, DECIDE_PATH, PROFILES_PATH, META_PATH,
              CRON_PATH, CRON_RUNS_PATH, CRON_OUTPUT_PATH, UPLOAD_PATH, MEDIA_PATH,
              REACTIONS_PATH, REACTIONS_UNSEEN_PATH, SEARCH_PATH, DESKTOP_SEND_PATH, STATUS_PATH,
-             CLARIFY_PATH) + PUSH_PATHS
+             CLARIFY_PATH, DESK_PATH, DESK_ACTION_PATH) + PUSH_PATHS
 # Polls that must not keep a Face ID session awake.
-BACKGROUND = (BUSY_PATH, ACTIVE_PATH, PROFILES_PATH, META_PATH, STATUS_PATH)
+BACKGROUND = (BUSY_PATH, ACTIVE_PATH, PROFILES_PATH, META_PATH, STATUS_PATH, DESK_PATH)
 RUN_APPROVAL = re.compile(r"^/v1/runs/([A-Za-z0-9_.:-]{1,128})/approval$")
 
 
@@ -2629,6 +2720,13 @@ def handle_client(client, upstream_addr=UPSTREAM):
             return
         if local == STATUS_PATH and method == "GET":
             serve_status(client, lines)
+            return
+        if local == DESK_PATH and method == "GET":
+            # Polled while the Desk screen is open; not logged.
+            serve_desk(client, lines)
+            return
+        if local == DESK_ACTION_PATH and method == "POST":
+            serve_desk_action(client, lines, leftover)
             return
         if local == DECIDE_PATH and method == "POST":
             serve_decide(client, lines, leftover)
