@@ -326,6 +326,40 @@
     return held >= 0 && held < (i.holdMs || SELECT_HOLD_MS);
   }
 
+  // Composer while typing. The quick-reply row shows only with nothing typed
+  // or attached AND the box not focused: hiding it on the first keystroke
+  // changed the composer's height under the keyboard (a bounce each time).
+  function quickRowShown(info) {
+    const i = info || {};
+    return Boolean(i.onChat && i.sessionId && !i.running && !String(i.draft || "").trim() &&
+      !i.pics && !i.loadingEarlier && !i.focused);
+  }
+
+  // The message box's new height in px for content of contentPx, or null
+  // when it would not change (no write, no relayout under the keyboard).
+  function draftHeight(contentPx, currentPx, minPx, maxPx) {
+    const lo = minPx || 40;
+    const hi = maxPx || 120;
+    const want = Math.round(Math.min(Math.max(Number(contentPx) || 0, lo), hi));
+    return Math.abs(want - (Number(currentPx) || 0)) < 1 ? null : want;
+  }
+
+  // May a stream or poll render scroll the chat to its end? Not typing: as
+  // before, when it was pinned to the end. Typing with the keyboard up: only
+  // when pinned AND the content really grew (app.js also keeps it to one
+  // write per frame), so the keyboard and the stream don't fight.
+  function stickWrite(info) {
+    const i = info || {};
+    if (!i.pinned) return false;
+    return !i.typing || Number(i.grew) > 0;
+  }
+
+  // Is the composer outside what the keyboard leaves visible? Positions in
+  // layout-viewport px; viewTop/viewBottom from visualViewport.
+  function composerOutside(top, bottom, viewTop, viewBottom) {
+    return bottom > viewBottom + 2 || top < viewTop - 2;
+  }
+
   // Face ID grace period: the page left the screen at hiddenAt and is back at
   // now. True only while the page's own away time is within graceMs (exactly
   // at counts). No grace, unknown times or a clock that jumped backwards mean
@@ -742,6 +776,7 @@
     latestTodos, planVisible, planState, waitedOnId, stepName, segLook, rowHalt,
     QUICK_REACTIONS, applyReaction, mine, tapDetector, searchRows, graceResume,
     LONG_PRESS_MS, tapCounts, SELECT_HOLD_MS, renderWait,
+    quickRowShown, draftHeight, stickWrite, composerOutside,
     typedUser, gatewayRoute, coreText, gatewayProgress, gatewayStep,
     QUICK_ANSWERS, quickReplies
   };

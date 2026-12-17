@@ -719,6 +719,27 @@ ok("select: render goes on when nothing is selected, or after the 60 s hold",
 ok("select: no start time, or a clock that went backwards, does not hold",
   !P.renderWait({ selecting: true, since: 0, now: 5 }) && !P.renderWait({ selecting: true, since: 5000, now: 4000 }));
 
+// Composer while typing.
+const qr = { onChat: true, sessionId: "s", running: false, draft: "", pics: 0, loadingEarlier: false, focused: false };
+ok("composer: quick row shows with an empty, unfocused box", P.quickRowShown(qr));
+ok("composer: quick row stays hidden while the box has focus, even empty", !P.quickRowShown(Object.assign({}, qr, { focused: true })));
+ok("composer: quick row hidden while typed, attached, running or off the chat",
+  !P.quickRowShown(Object.assign({}, qr, { draft: "x" })) && !P.quickRowShown(Object.assign({}, qr, { pics: 1 })) &&
+  !P.quickRowShown(Object.assign({}, qr, { running: true })) && !P.quickRowShown(Object.assign({}, qr, { onChat: false })) &&
+  !P.quickRowShown(Object.assign({}, qr, { sessionId: null })) && P.quickRowShown(Object.assign({}, qr, { draft: "  " })));
+ok("composer: height write skipped when unchanged", P.draftHeight(38, 40, 40, 120) === null && P.draftHeight(64, 64, 40, 120) === null &&
+  P.draftHeight(64.4, 64, 40, 120) === null && P.draftHeight(300, 120, 40, 120) === null);
+ok("composer: height written when it changes, within 40-120",
+  P.draftHeight(64, 40, 40, 120) === 64 && P.draftHeight(30, 64, 40, 120) === 40 && P.draftHeight(500, 64, 40, 120) === 120);
+ok("composer: not typing, renders scroll to the end when pinned (as before)",
+  P.stickWrite({ typing: false, pinned: true, grew: 0 }) && !P.stickWrite({ typing: false, pinned: false, grew: 50 }));
+ok("composer: typing, only when pinned AND the content grew",
+  P.stickWrite({ typing: true, pinned: true, grew: 12 }) && !P.stickWrite({ typing: true, pinned: true, grew: 0 }) &&
+  !P.stickWrite({ typing: true, pinned: true, grew: -30 }) && !P.stickWrite({ typing: true, pinned: false, grew: 40 }));
+ok("composer: outside the visible area below or above; inside is fine",
+  P.composerOutside(700, 760, 0, 500) && P.composerOutside(-80, -20, 300, 800) && !P.composerOutside(440, 500, 0, 500) &&
+  !P.composerOutside(440, 501.5, 0, 500));
+
 // Face ID grace period: the page's own away time against the grace.
 const G = 5 * 60 * 1000;
 ok("grace: back inside the grace carries on", P.graceResume(1000, 1000 + 60 * 1000, G) && P.graceResume(1000, 1000, G));
@@ -975,6 +996,28 @@ check("select: Select text opens a plain-text sheet outside the transcript, with
       'button.textContent = "Select text";' in app and "body.textContent = text;" in _sel and
       "document.body.append(sheet);" in _sel and 'done.textContent = "Done";' in _sel and "innerHTML" not in _sel and
       ".select-text {" in css and "user-select: text; -webkit-user-select: text;" in css)
+
+# Composer: no bounce while typing during a reply
+_inp = app.split('$("draft").addEventListener("input", () => {')[1].split("\n});\n")[0] if '$("draft").addEventListener("input", () => {' in app else ""
+_fit = app.split("function fitDraft() {")[1].split("\n}\n")[0] if "function fitDraft() {" in app else ""
+_pq = app.split("function paintQuick() {")[1].split("\n}\n")[0] if "function paintQuick() {" in app else ""
+check("composer: quick row follows PhoneParts.quickRowShown with focus, repainted on focus and blur",
+      "PhoneParts.quickRowShown({" in _pq and 'focused: document.activeElement === $("draft")' in _pq and
+      '$("draft").addEventListener("focus", paintQuick);' in app and '$("draft").addEventListener("blur", paintQuick);' in app)
+check("composer: typing measures a hidden copy and writes the height only when it changes",
+      "fitDraft();" in _inp and 'style.height = "auto"' not in _inp and "style.height = \"auto\"" not in _fit and
+      "PhoneParts.draftHeight(probe.scrollHeight, draft.offsetHeight, 40, 120)" in _fit and
+      'if (next != null) draft.style.height = next + "px";' in _fit and
+      "textarea.draft-probe {" in css and "visibility: hidden;" in css.split("textarea.draft-probe {")[1].split("}")[0])
+check("composer: while typing, renders scroll only through stickWrite, once per frame",
+      "else if (!typingNow()) root.scrollTop = stick ? root.scrollHeight : top;" in app and
+      "PhoneParts.stickWrite({ typing: true, pinned: stick, grew: root.scrollHeight - tall })) scrollEndSoon();" in app and
+      "PhoneParts.stickWrite({ typing, pinned: stick, grew: root.scrollHeight - tall })" in app and
+      "if (SCROLL_END.frame) return;" in app and "requestAnimationFrame(go)" in app and
+      'document.activeElement === $("draft") && document.documentElement.classList.contains("kb")' in app)
+check("composer: stuck recovery re-fits once, forced, after focus settles",
+      'setTimeout(settleViewport, 350)' in app and "PhoneParts.composerOutside(" in app and "syncViewport(true)" in app and
+      'if (force) viewportLast.h = viewportLast.top = "";' in app)
 
 # Face ID grace period (config faceid_grace_minutes; 0 keeps lock-on-leave)
 _leave = app.split("function leavePage() {")[1].split("\n}\n")[0] if "function leavePage() {" in app else ""

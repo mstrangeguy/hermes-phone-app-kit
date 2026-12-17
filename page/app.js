@@ -624,7 +624,7 @@ function show(id) {
 const viewportLast = { h: "", top: "" };
 // Set while the picture viewer is open (see openViewer).
 const VIEWER = { open: false, tapTimer: 0 };
-function syncViewport() {
+function syncViewport(force) {
   const vv = window.visualViewport;
   if (!vv) return;
   // A page pinch-zoom also shrinks the visual viewport; it is not the keyboard.
@@ -634,6 +634,7 @@ function syncViewport() {
   const top = (keyboard ? Math.max(0, Math.round(vv.offsetTop)) : 0) + "px";
   if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
   document.documentElement.classList.toggle("kb", keyboard);
+  if (force) viewportLast.h = viewportLast.top = "";
   if (h === viewportLast.h && top === viewportLast.top) return;
   // Keep the transcript anchored to its bottom edge: what you were reading
   // (usually the newest message) stays just above the composer.
@@ -648,7 +649,17 @@ if (window.visualViewport) {
   visualViewport.addEventListener("scroll", syncViewport);
 }
 // iOS settles the keyboard after its animation; catch the last position too.
-document.addEventListener("focusin", () => { syncViewport(); setTimeout(syncViewport, 350); });
+// If the composer still sits outside the visible area then (stuck), redo the
+// fit once with every value rewritten.
+document.addEventListener("focusin", () => { syncViewport(); setTimeout(settleViewport, 350); });
+function settleViewport() {
+  syncViewport();
+  const vv = window.visualViewport;
+  const box = document.getElementById("composer");
+  if (!vv || !box || !box.offsetParent || VIEWER.open || vv.scale > 1.01) return;
+  const rect = box.getBoundingClientRect();
+  if (PhoneParts.composerOutside(rect.top, rect.bottom, vv.offsetTop, vv.offsetTop + vv.height)) syncViewport(true);
+}
 document.addEventListener("focusout", () => setTimeout(syncViewport, 350));
 syncViewport();
 
@@ -3053,6 +3064,7 @@ function renderTranscript(opts) {
   const root = $("transcript");
   const stick = nearBottom(root);
   const top = root.scrollTop;
+  const tall = root.scrollHeight;
   // Build the wanted list, then move only what changed. Clearing the
   // transcript and re-appending detached every node, and a detached box loses
   // its scroll: an opened Thought or tool result jumped back to its top on
@@ -3127,7 +3139,8 @@ function renderTranscript(opts) {
   paintAllReacts();
   renderLive(true);
   if (opts && opts.fromBottom != null) root.scrollTop = root.scrollHeight - opts.fromBottom;
-  else root.scrollTop = stick ? root.scrollHeight : top;
+  else if (!typingNow()) root.scrollTop = stick ? root.scrollHeight : top;
+  else if (PhoneParts.stickWrite({ typing: true, pinned: stick, grew: root.scrollHeight - tall })) scrollEndSoon();
   paintDraftHint();
   paintQuick();
   updateDatePin();
@@ -4107,6 +4120,7 @@ function renderLive(rebuilding) {
   const root = $("transcript");
   const live = liveContainer();
   const stick = !rebuilding && nearBottom(root);
+  const tall = root.scrollHeight;
   const run = currentRun();
   const nodes = [];
   if (run) {
@@ -4127,7 +4141,30 @@ function renderLive(rebuilding) {
     if (live.children[i] !== node) live.insertBefore(node, live.children[i] || null);
   });
   while (live.children.length > wanted.length) live.lastElementChild.remove();
-  if (stick) root.scrollTop = root.scrollHeight;
+  const typing = typingNow();
+  if (!PhoneParts.stickWrite({ typing, pinned: stick, grew: root.scrollHeight - tall })) return;
+  if (typing) scrollEndSoon();
+  else root.scrollTop = root.scrollHeight;
+}
+
+// Typing with the keyboard up while a reply streams: the keyboard, the
+// viewport fit and the stream all move the chat, so stream and poll renders
+// scroll it at most once per frame, and only when it grew (PhoneParts.stickWrite).
+function typingNow() {
+  return document.activeElement === $("draft") && document.documentElement.classList.contains("kb");
+}
+
+const SCROLL_END = { frame: 0 };
+function scrollEndSoon() {
+  if (SCROLL_END.frame) return;
+  const go = () => {
+    SCROLL_END.frame = 0;
+    if (renderHeld()) return;
+    const root = $("transcript");
+    root.scrollTop = root.scrollHeight;
+  };
+  if (!window.requestAnimationFrame) return go();
+  SCROLL_END.frame = requestAnimationFrame(go);
 }
 
 // Hermes saves a picture message's text with a "[screenshot]" line per image.
@@ -4228,15 +4265,18 @@ function paintRunChrome() {
 // One-tap answers (PhoneParts.quickReplies): two buttons above the box when
 // Hermes's last message asks a plain yes/no question. A tap sends that exact
 // text, the same as typing it. Hidden while a reply runs, while anything is
-// typed or attached, and for questions about locks, the alarm and the like.
+// typed or attached, while the box has focus (so typing never changes the
+// composer's height), and for questions about locks, the alarm and the like.
 const QUICK = { sig: "" };
 
 function paintQuick() {
   const box = $("quick");
   if (!box) return;
-  const offer = !$("chat-screen").hidden && state.sessionId && !liveRun(state.sessionId) &&
-    !$("draft").value.trim() && !PICS.items.length && !state.loadingEarlier
-    ? PhoneParts.quickReplies(state.messages) : null;
+  const offer = PhoneParts.quickRowShown({
+    onChat: !$("chat-screen").hidden, sessionId: state.sessionId, running: Boolean(liveRun(state.sessionId)),
+    draft: $("draft").value, pics: PICS.items.length, loadingEarlier: state.loadingEarlier,
+    focused: document.activeElement === $("draft")
+  }) ? PhoneParts.quickReplies(state.messages) : null;
   const sig = offer ? state.sessionId + ":" + offer.rowId : "";
   if (sig === QUICK.sig && box.hidden === !offer) return;
   QUICK.sig = sig;
@@ -6605,12 +6645,34 @@ window.addEventListener("focus", pickerDone);
 $("stop").addEventListener("click", stopRun);
 
 $("draft").addEventListener("input", () => {
-  const draft = $("draft");
-  draft.style.height = "auto";
-  draft.style.height = Math.min(draft.scrollHeight, 120) + "px";
+  fitDraft();
   paintSendState();
   paintQuick();
 });
+$("draft").addEventListener("focus", paintQuick);
+$("draft").addEventListener("blur", paintQuick);
+
+// The box grows with its text up to 120 px. Measured on a hidden copy: the
+// old "height = auto, then scrollHeight" shrank the live box for a moment on
+// every keystroke, which could clamp the chat's scroll and bounce it.
+function fitDraft() {
+  const draft = $("draft");
+  let probe = $("draft-probe");
+  if (!probe) {
+    probe = document.createElement("textarea");
+    probe.id = "draft-probe";
+    probe.className = "draft-probe";
+    probe.rows = 1;
+    probe.tabIndex = -1;
+    probe.readOnly = true;
+    probe.setAttribute("aria-hidden", "true");
+    draft.after(probe);
+  }
+  probe.style.width = draft.clientWidth + "px";
+  probe.value = draft.value;
+  const next = PhoneParts.draftHeight(probe.scrollHeight, draft.offsetHeight, 40, 120);
+  if (next != null) draft.style.height = next + "px";
+}
 
 document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") return leavePage();
