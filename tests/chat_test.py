@@ -1019,6 +1019,11 @@ check("select: Select text opens a plain-text sheet outside the transcript, with
       'button.textContent = "Select text";' in app and "body.textContent = text;" in _sel and
       "document.body.append(sheet);" in _sel and 'done.textContent = "Done";' in _sel and "innerHTML" not in _sel and
       ".select-text {" in css and "user-select: text; -webkit-user-select: text;" in css)
+_sheet_css = css.split(".select-sheet {")[1].split("}")[0] if ".select-sheet {" in css else ""
+check("select: the sheet stops double-tap zoom (touch-action: manipulation), page zoom itself still allowed",
+      "touch-action: manipulation;" in _sheet_css and
+      re.search(r'<meta name="viewport" content="[^"]*"', html) and
+      not re.search(r'user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?!\d)', html))
 
 # Composer: no bounce while typing during a reply
 _inp = app.split('$("draft").addEventListener("input", () => {')[1].split("\n});\n")[0] if '$("draft").addEventListener("input", () => {' in app else ""

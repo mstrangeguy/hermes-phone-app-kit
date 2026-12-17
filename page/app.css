@@ -850,10 +850,12 @@ button.bucket.group::after { order: 3; }
 .tap-copy + .tap-copy { border-left: 1px solid var(--border); border-radius: 0 999px 999px 0; }
 .tap-copy:not(:last-child) { border-radius: 999px 0 0 999px; }
 /* Select text: the message alone, as plain selectable text, out of reach of
-   the transcript's redraws. */
+   the transcript's redraws. manipulation: double-tapping a word selects it
+   instead of zooming the whole page; scrolling, long-press and pinch stay. */
 .select-sheet {
   position: fixed; inset: 0; z-index: 70; background: var(--bg); display: flex; flex-direction: column;
   padding: var(--safe-top) 0 var(--safe-bottom);
+  touch-action: manipulation;
 }
 .select-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
