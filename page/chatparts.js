@@ -290,7 +290,7 @@
     const gap = ms || 320;
     const near = px || 30;
     let last = null;
-    return function (x, y, t) {
+    const detect = function (x, y, t) {
       if (last && t - last.t <= gap && Math.abs(x - last.x) <= near && Math.abs(y - last.y) <= near) {
         last = null;
         return true;
@@ -298,6 +298,32 @@
       last = { x, y, t };
       return false;
     };
+    // A touch that does not count also ends any half-made double tap.
+    detect.reset = function () { last = null; };
+    return detect;
+  }
+
+  // Does this pointerup count toward a double tap? Not while text was already
+  // selected when the finger went down (a touch on a selection handle, or the
+  // tap that clears it), and not when it ends a long press (that made the
+  // selection; pressMs is pointerdown to pointerup).
+  const LONG_PRESS_MS = 450;
+  function tapCounts(info) {
+    const i = info || {};
+    if (i.selectedBefore) return false;
+    return !(Number(i.pressMs) > (i.longPressMs || LONG_PRESS_MS));
+  }
+
+  // Should a transcript render wait? While text in the transcript is selected,
+  // for at most holdMs from when the selection started: replacing or moving
+  // nodes under an iOS selection drops it or freezes its handles. The reply
+  // keeps streaming into memory; only the drawing waits.
+  const SELECT_HOLD_MS = 60000;
+  function renderWait(info) {
+    const i = info || {};
+    if (!i.selecting || !(i.since > 0) || !Number.isFinite(i.now)) return false;
+    const held = i.now - i.since;
+    return held >= 0 && held < (i.holdMs || SELECT_HOLD_MS);
   }
 
   // Face ID grace period: the page left the screen at hiddenAt and is back at
@@ -715,6 +741,7 @@
     HELD_TONES, dropWaiting, heldAge, toneTag,
     latestTodos, planVisible, planState, waitedOnId, stepName, segLook, rowHalt,
     QUICK_REACTIONS, applyReaction, mine, tapDetector, searchRows, graceResume,
+    LONG_PRESS_MS, tapCounts, SELECT_HOLD_MS, renderWait,
     typedUser, gatewayRoute, coreText, gatewayProgress, gatewayStep,
     QUICK_ANSWERS, quickReplies
   };

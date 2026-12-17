@@ -2674,6 +2674,51 @@ function nearBottom(el) {
   return el.scrollHeight - el.scrollTop - el.clientHeight < 90;
 }
 
+// Text selected in the transcript freezes it: no redraw, no node swapped, no
+// scroll, so iOS selection handles can be dragged while a reply streams. The
+// newest render waits and runs once the selection is cleared, or after
+// PhoneParts.SELECT_HOLD_MS. A new chat or another screen is never held.
+const HOLD = { since: 0, sessionId: null, timer: 0, transcript: false, opts: null, live: false };
+
+function transcriptSelected() {
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+  const root = $("transcript");
+  return Boolean(root) && (root.contains(sel.anchorNode) || root.contains(sel.focusNode));
+}
+
+function renderHeld() {
+  return PhoneParts.renderWait({
+    selecting: HOLD.sessionId === state.sessionId && !$("chat-screen").hidden && transcriptSelected(),
+    since: HOLD.since, now: Date.now()
+  });
+}
+
+function releaseHeld() {
+  clearTimeout(HOLD.timer);
+  HOLD.timer = 0;
+  const transcript = HOLD.transcript;
+  const opts = HOLD.opts;
+  const live = HOLD.live;
+  HOLD.transcript = HOLD.live = false;
+  HOLD.opts = null;
+  if (transcript) renderTranscript(opts || undefined);
+  else if (live) renderLive();
+}
+
+document.addEventListener("selectionchange", () => {
+  if (transcriptSelected()) {
+    if (HOLD.since) return;
+    HOLD.since = Date.now();
+    HOLD.sessionId = state.sessionId;
+    // Past the limit the selection may stay, but renders go on.
+    HOLD.timer = setTimeout(releaseHeld, PhoneParts.SELECT_HOLD_MS + 50);
+  } else if (HOLD.since) {
+    HOLD.since = 0;
+    releaseHeld();
+  }
+});
+
 const REPLYING = "Replying…";
 // Live run DOM is kept per block so a streamed token updates one element, not the whole page.
 const liveNodes = new WeakMap();
@@ -3000,6 +3045,11 @@ function scheduleDatePin() {
 }
 
 function renderTranscript(opts) {
+  if (renderHeld()) {
+    HOLD.transcript = true;
+    if (opts) HOLD.opts = opts;
+    return;
+  }
   const root = $("transcript");
   const stick = nearBottom(root);
   const top = root.scrollTop;
@@ -4050,6 +4100,10 @@ function liveNode(block) {
 // Reconcile the live run into #live without clearing it, so scroll position, open
 // Thinking/result blocks and text selection survive each streamed event.
 function renderLive(rebuilding) {
+  if (renderHeld()) {
+    HOLD.live = true;
+    return;
+  }
   const root = $("transcript");
   const live = liveContainer();
   const stick = !rebuilding && nearBottom(root);
@@ -5645,7 +5699,11 @@ function openTapback(node, tapY) {
   bar.id = "tapback";
   bar.className = "tapback";
   bar.setAttribute("role", "toolbar");
-  bar.setAttribute("aria-label", REACT.enabled ? "React to or copy this message" : "Copy this message");
+  bar.setAttribute("aria-label", REACT.enabled ? "React to, copy or select this message" : "Copy or select this message");
+  // Two rows: the reactions, then Copy and Select text (alone when reactions
+  // are off). One row of all eight is wider than a phone.
+  const faces = document.createElement("div");
+  faces.className = "tap-row";
   for (const emoji of REACT.enabled ? PhoneParts.QUICK_REACTIONS : []) {
     const button = document.createElement("button");
     button.type = "button";
@@ -5656,9 +5714,13 @@ function openTapback(node, tapY) {
       closeTapback();
       setReaction(rowId, emoji === current ? null : emoji);
     });
-    bar.append(button);
+    faces.append(button);
   }
-  bar.append(copyButton(node, rowId));
+  if (faces.children.length) bar.append(faces);
+  const acts = document.createElement("div");
+  acts.className = "tap-row tap-acts";
+  acts.append(copyButton(node, rowId), selectButton(node, rowId));
+  bar.append(acts);
   bar.dataset.top = String($("transcript").scrollTop);
   document.body.append(bar);
   node.classList.add("tapped");
@@ -5701,6 +5763,59 @@ function copyButton(node, rowId) {
     });
   });
   return button;
+}
+
+// The message as plain text (a reply as it reads, without Markdown marks) in a
+// sheet of its own that no poll or render touches, where iOS selection works
+// as in any text: long-press, drag the handles, Copy from the iOS menu. Done
+// closes it.
+function selectButton(node, rowId) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tap-copy tap-select";
+  button.textContent = "Select text";
+  button.addEventListener("click", () => {
+    const message = state.messages.find((m) => m && m.id === rowId);
+    const words = node.querySelector(".bubble-text");
+    // A reply as it reads on screen (no Markdown marks); yours as you sent it.
+    const reply = !words && node.querySelector(".assistant");
+    const text = (reply && reply.innerText.trim()) || PhoneParts.copyText(message, words ? words.textContent : undefined);
+    closeTapback();
+    if (text) openSelectSheet(text);
+  });
+  return button;
+}
+
+function openSelectSheet(text) {
+  closeSelectSheet();
+  const sheet = document.createElement("div");
+  sheet.id = "select-sheet";
+  sheet.className = "select-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-label", "Select text");
+  const bar = document.createElement("div");
+  bar.className = "select-bar";
+  const title = document.createElement("span");
+  title.className = "select-title";
+  title.textContent = "Select text";
+  const done = document.createElement("button");
+  done.type = "button";
+  done.className = "textbtn primary select-done";
+  done.textContent = "Done";
+  done.addEventListener("click", closeSelectSheet);
+  bar.append(title, done);
+  const body = document.createElement("div");
+  body.className = "select-text";
+  body.textContent = text;
+  sheet.append(bar, body);
+  document.body.append(sheet);
+}
+
+function closeSelectSheet() {
+  const sheet = $("select-sheet");
+  if (!sheet) return;
+  if (window.getSelection && sheet.contains(window.getSelection().anchorNode)) window.getSelection().removeAllRanges();
+  sheet.remove();
 }
 
 // Must start inside the tap: iOS allows the clipboard only from a user gesture.
@@ -5771,15 +5886,26 @@ async function reactionNotes(profile, sessionId) {
   }
 }
 
+// When the finger went down: was text already selected (see the pointerup).
+const TAP_DOWN = { at: 0, selected: false };
+$("transcript").addEventListener("pointerdown", (event) => {
+  TAP_DOWN.at = event.timeStamp;
+  TAP_DOWN.selected = transcriptSelected();
+}, { passive: true });
 $("transcript").addEventListener("pointerup", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   const target = event.target;
   if (!target || !target.closest) return;
   const node = target.closest("[data-row]");
   if (!node || target.closest("a, button, input, textarea, select, pre, summary, img, .step, .reacts")) return;
+  // Text already selected when the finger went down, or a long press (which
+  // makes a selection): leave the selection alone, no tapback.
+  const counts = PhoneParts.tapCounts({ selectedBefore: TAP_DOWN.selected, pressMs: event.timeStamp - TAP_DOWN.at });
+  if (!counts) return TAP.reset();
   if (!TAP(event.clientX, event.clientY, event.timeStamp)) return;
-  // With reactions off, the bar still opens, with Copy only.
+  // With reactions off, the bar still opens, with Copy and Select text.
   // A double tap on text may also select a word; the tapback is what was meant.
+  // Only that new selection is cleared: none existed when this tap began.
   if (window.getSelection) window.getSelection().removeAllRanges();
   openTapback(node, event.clientY);
 });

@@ -825,20 +825,41 @@ button.bucket.group::after { order: 3; }
 .transcript { touch-action: manipulation; }
 .msg.tapped .bubble, .msg.tapped .assistant { outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 3px; border-radius: 12px; }
 .tapback {
-  position: fixed; z-index: 40; display: flex; gap: 2px; padding: 4px 6px; border-radius: 999px;
+  position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border-radius: 24px;
   background: var(--sidebar); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
   animation: tapback-in 0.12s ease-out;
 }
 .tap-emoji { appearance: none; border: 0; background: none; font-size: 24px; line-height: 1; width: 42px; height: 42px; border-radius: 50%; }
 .tap-emoji.on { background: color-mix(in srgb, var(--primary) 35%, transparent); }
-/* Copy sits after the reactions (alone when reactions are off). */
+/* Reactions on the first row; Copy and Select text on the second (alone when
+   reactions are off). */
+.tap-row { display: flex; gap: 2px; justify-content: center; }
+.tap-row + .tap-acts { border-top: 1px solid var(--border); padding-top: 2px; }
+.tap-acts .tap-copy { flex: 1; }
 .tap-copy {
   appearance: none; border: 0; border-radius: 999px; background: none; color: var(--fg);
   font-size: 15px; font-weight: 600; min-width: 64px; height: 42px; padding: 0 12px;
 }
-.tap-emoji + .tap-copy { border-left: 1px solid var(--border); border-radius: 0 999px 999px 0; margin-left: 2px; }
 .tap-copy:active { background: var(--muted); }
 .tap-copy.done { color: var(--primary); }
+.tap-copy + .tap-copy { border-left: 1px solid var(--border); border-radius: 0 999px 999px 0; }
+.tap-copy:not(:last-child) { border-radius: 999px 0 0 999px; }
+/* Select text: the message alone, as plain selectable text, out of reach of
+   the transcript's redraws. */
+.select-sheet {
+  position: fixed; inset: 0; z-index: 70; background: var(--bg); display: flex; flex-direction: column;
+  padding: var(--safe-top) 0 var(--safe-bottom);
+}
+.select-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+  padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar);
+}
+.select-title { font-weight: 600; }
+.select-text {
+  flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  padding: 14px 16px 24px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.5;
+  user-select: text; -webkit-user-select: text; -webkit-touch-callout: default;
+}
 .copy-scratch { position: fixed; top: 0; left: -9999px; width: 1px; height: 1px; opacity: 0; font-size: 16px; }
 .tap-emoji:active { transform: scale(1.18); }
 @keyframes tapback-in { from { opacity: 0; transform: translateY(4px) scale(0.96); } }

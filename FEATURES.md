@@ -34,7 +34,9 @@ Store app and no cloud service. Setup and settings: [README.md](README.md).
   a camera.
 - **Reactions and Copy.** Double-tap a message for the six Tapbacks. Shared with the desktop app,
   and passed to Hermes with your next message. **Copy** in the same bar copies the whole message,
-  even a folded one (iOS has no Select All on a page).
+  even a folded one (iOS has no Select All on a page). **Select text** opens the message on its
+  own screen to select and copy just part of it. Text you select in the chat stays selected while
+  a reply is still coming in.
 - **Long messages fold.** Long messages you sent fold to a few lines with **Show all**, like the
   desktop's.
 - **Date dividers.** Long chats show the date above the first message of each day (Today and

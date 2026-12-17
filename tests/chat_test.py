@@ -697,6 +697,28 @@ ok("typed: a v0.23 phone send opens its turn for message times; a cron notice do
   J(["user", null, null, "reply"]));
 ok("typed: gateway progress finds a v0.23 send by its words",
   P.gatewayProgress([tn("user", 5, IN, "Rebooted"), tn("assistant", 6, undefined, "Good")], { text: "Rebooted", afterRowId: 4 }).saved === true);
+// Text selection: which touches count toward a double tap, when renders wait.
+ok("select: a long press is not a first tap; a normal tap is (450 ms exactly still counts)",
+  !P.tapCounts({ pressMs: 600 }) && P.tapCounts({ pressMs: 90 }) && P.tapCounts({ pressMs: 450 }) && !P.tapCounts({ pressMs: 451 }));
+ok("select: a touch that began with text selected never counts", !P.tapCounts({ selectedBefore: true, pressMs: 80 }));
+const selTap = P.tapDetector(320, 30);
+const touch = (x, t, press, sel) => {
+  if (!P.tapCounts({ selectedBefore: sel, pressMs: press })) { selTap.reset(); return false; }
+  return selTap(x, 10, t);
+};
+ok("select: a normal double tap still opens the tapback", !touch(10, 0, 80) && touch(12, 200, 80));
+ok("select: long press then a quick touch is not a double tap",
+  !touch(10, 1000, 80) && !touch(10, 1100, 700) && !touch(10, 1250, 80));
+ok("select: touches on a selection's handles are not a double tap",
+  !touch(10, 2000, 80, true) && !touch(10, 2100, 80, true));
+ok("select: render waits while text is selected (inside the hold)",
+  P.renderWait({ selecting: true, since: 1000, now: 1000 }) && P.renderWait({ selecting: true, since: 1000, now: 1000 + 59999 }));
+ok("select: render goes on when nothing is selected, or after the 60 s hold",
+  !P.renderWait({ selecting: false, since: 1000, now: 2000 }) && !P.renderWait({ selecting: true, since: 1000, now: 61000 }) &&
+  P.SELECT_HOLD_MS === 60000);
+ok("select: no start time, or a clock that went backwards, does not hold",
+  !P.renderWait({ selecting: true, since: 0, now: 5 }) && !P.renderWait({ selecting: true, since: 5000, now: 4000 }));
+
 // Face ID grace period: the page's own away time against the grace.
 const G = 5 * 60 * 1000;
 ok("grace: back inside the grace carries on", P.graceResume(1000, 1000 + 60 * 1000, G) && P.graceResume(1000, 1000, G));
@@ -806,13 +828,13 @@ check("fold: a search hit inside a folded message opens it",
       "CLAMP.query = searching() ? SEARCH.q.toLowerCase() : \"\"" in app and
       "words.textContent.toLowerCase().includes(CLAMP.query)" in app)
 check("fold: the button is not part of the double tap (buttons skipped)",
-      re.search(r'target\.closest\("a, button,[^"]*"\)\) return;\n  if \(!TAP\(', app))
+      re.search(r'target\.closest\("a, button,[^"]*"\)\) return;\n(  [^\n]*\n){0,4}  if \(!TAP\(', app))
 check("fold: only the text folds, the whole text stays in the page",
       "words.textContent = shown;" in app and "words.after(button)" in app and ".bubble-text.clamped" in css and
       ".bubble.clamped" not in css)
 tap_src = app.split("function openTapback(node, tapY) {")[1].split("\n}\n")[0] if "function openTapback(node, tapY) {" in app else ""
 check("copy: the double-tap bar has Copy, after the reactions",
-      "bar.append(copyButton(node, rowId));" in tap_src and
+      "acts.append(copyButton(node, rowId), selectButton(node, rowId));" in tap_src and
       tap_src.index("PhoneParts.QUICK_REACTIONS") < tap_src.index("copyButton(node, rowId)"))
 check("copy: the bar opens with reactions off too (Copy only)",
       "if (!REACT.enabled) return;" not in tap_src and "REACT.enabled ? PhoneParts.QUICK_REACTIONS : []" in tap_src and
@@ -929,6 +951,30 @@ check("v0.23 run prompts: questions answered at /v1/runs/<id>/clarify, shown wit
       "paintQuestions(questionsHere())" in app)
 check("v0.23 run prompts: a waiting question lights the dot and the phase line",
       '(run.questions && run.questions.length) ? "approval"' in app and '"Waiting for your answer"' in app)
+
+# Text selection in replies
+_rt2 = app.split("function renderTranscript(opts) {")[1].split("\n}\n")[0] if "function renderTranscript(opts) {" in app else ""
+_rl2 = app.split("function renderLive(rebuilding) {")[1].split("\n}\n")[0] if "function renderLive(rebuilding) {" in app else ""
+_up = app.split('$("transcript").addEventListener("pointerup", (event) => {')[1].split("\n});\n")[0] \
+    if '$("transcript").addEventListener("pointerup", (event) => {' in app else ""
+check("select: transcript and live renders wait (first thing, before any scroll or node change) while text is selected",
+      _rt2.strip().startswith("if (renderHeld()) {") and _rl2.strip().startswith("if (renderHeld()) {") and
+      "HOLD.transcript = true;" in _rt2 and "HOLD.live = true;" in _rl2 and
+      "PhoneParts.renderWait(" in app and 'document.addEventListener("selectionchange"' in app and
+      "setTimeout(releaseHeld, PhoneParts.SELECT_HOLD_MS" in app)
+check("select: the held render runs once the selection clears",
+      re.search(r"\} else if \(HOLD\.since\) \{\n    HOLD\.since = 0;\n    releaseHeld\(\);", app) and
+      "if (transcript) renderTranscript(opts || undefined);" in app)
+check("select: double tap skips long presses and touches that began on a selection; clears only its own word",
+      "PhoneParts.tapCounts({ selectedBefore: TAP_DOWN.selected, pressMs: event.timeStamp - TAP_DOWN.at })" in _up and
+      "if (!counts) return TAP.reset();" in _up and
+      _up.index("TAP.reset()") < _up.index("if (!TAP(") < _up.index("removeAllRanges()") and
+      "TAP_DOWN.selected = transcriptSelected();" in app)
+_sel = app.split("function openSelectSheet(text) {")[1].split("\n}\n")[0] if "function openSelectSheet(text) {" in app else ""
+check("select: Select text opens a plain-text sheet outside the transcript, with Done",
+      'button.textContent = "Select text";' in app and "body.textContent = text;" in _sel and
+      "document.body.append(sheet);" in _sel and 'done.textContent = "Done";' in _sel and "innerHTML" not in _sel and
+      ".select-text {" in css and "user-select: text; -webkit-user-select: text;" in css)
 
 # Face ID grace period (config faceid_grace_minutes; 0 keeps lock-on-leave)
 _leave = app.split("function leavePage() {")[1].split("\n}\n")[0] if "function leavePage() {" in app else ""
