@@ -2588,8 +2588,6 @@ def serve_auth(client, method, local, lines, leftover, query=None):
                   "setup_open": faceid.setup_open(),
                   "unlocked": faceid.session_valid(token, grace=grace),
                   "grace_s": grace}
-        if faceid.session_away(token, grace):
-            status["resume"] = True
         json_ok(client, status)
         return
     if method != "POST":

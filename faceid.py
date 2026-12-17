@@ -444,15 +444,6 @@ def session_valid(token, touch=False, grace=0):
         return True
 
 
-def session_away(token, grace=0):
-    """True when *token* is a valid session the page left within *grace*:
-    the page may carry on without Face ID (iOS killed it in the background)."""
-    with _lock:
-        entry = _sessions.get(token or "")
-        away = entry.get("away") if entry else None
-    return away is not None and session_valid(token, grace=grace)
-
-
 def mark_away(token, grace=0):
     """The page left the screen. With no grace this is a logout. Marking
     again keeps the first time, so it never stretches the grace."""

@@ -100,7 +100,8 @@ Store app and no cloud service. Setup and settings: [README.md](README.md).
 - **Tailscale only.** No public address; every request must come from your own Tailscale login.
 - **Face ID** to open the app; it locks when it leaves the screen and after 10 minutes idle.
   Optional grace period (`faceid_grace_minutes`, up to 15): switch away and come back within it
-  without Face ID; the app switcher shows a plain cover instead of your chat.
+  without Face ID, while the app stays open in the background (swiping it away, or iOS closing
+  it, means Face ID next time); the app switcher shows a plain cover instead of your chat.
   The cover is best effort: iOS may still show the last screen in the app switcher, because a
   Home Screen web app isn't told before iOS takes that picture.
 - **The phone never holds the Hermes key.** The Mac adds it to each request.

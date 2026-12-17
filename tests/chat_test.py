@@ -1086,9 +1086,9 @@ check("cover: only coverEarly shows it and only coverDone hides it",
       '$("privacy-cover").hidden = false' not in app)
 check("cover: desk.js confirm counts as prompting so the cover doesn't flash",
       "confirm(" in desk and desk.count("confirm(") == 1 and "lock.prompting++;" in desk and "askFirst(\"Have Hermes" in desk)
-check("grace: app open still logs out, unless the Mac says resume and /auth/back answers ok",
-      "!(AUTH.resume && await authBack())" in _boot and '"/phone-api/auth/logout"' in _boot and
-      "AUTH.resume = data.resume === true;" in app)
+check("grace: every app open logs out and asks for Face ID, grace or not (no resume of a fresh load)",
+      "if (AUTH.unlocked && !LOCK.opened) {" in _boot and '"/phone-api/auth/logout"' in _boot and
+      "authBack" not in _boot and "AUTH.resume" not in app and "data.resume" not in app)
 check("grace: the cover is plain markup in index.html (no chat text) with its CSS in app.css",
       re.search(r'<div class="privacy-cover" id="privacy-cover" hidden[^>]*><div class="wordmark">Hermes</div></div>', html)
       and ".privacy-cover {" in css and ".privacy-cover[hidden] { display: none; }" in css)

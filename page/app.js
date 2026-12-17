@@ -254,7 +254,7 @@ function key() {
 // and this page holds only an unlock cookie it cannot read. AUTH.faceid is
 // learned from /phone-api/auth/status; if that fails the page falls back to
 // the API key, and the Mac still refuses it when Face ID is on.
-const AUTH = { faceid: false, unlocked: false, setupOpen: false, resume: false, graceMs: 0 };
+const AUTH = { faceid: false, unlocked: false, setupOpen: false, graceMs: 0 };
 const LOGIN = { opts: null, at: 0, fetching: false };
 const SETUP = { opts: null, skipped: false };
 const CHALLENGE_MS = 120000;
@@ -271,7 +271,6 @@ async function loadAuth() {
     AUTH.faceid = Boolean(data.enrolled);
     AUTH.unlocked = Boolean(data.unlocked);
     AUTH.setupOpen = Boolean(data.setup_open);
-    AUTH.resume = data.resume === true;
     const grace = Number(data.grace_s);
     AUTH.graceMs = grace > 0 ? Math.min(grace, 15 * 60) * 1000 : 0;
   } catch (e) {}
@@ -439,9 +438,10 @@ function resumeLocked() {
 }
 
 // Optional grace period (config.json faceid_grace_minutes, 0 = off): leaving
-// the app and coming back within it needs no Face ID. The Mac keeps its own
-// clock (/auth/away, /auth/back) and refuses the unlock once the grace is
-// past, even if iOS killed this page meanwhile. While away a plain cover
+// the app and coming back within it needs no Face ID, as long as this page
+// stayed open in the background (a fresh load always asks; see boot). The
+// Mac keeps its own clock (/auth/away, /auth/back) and refuses the unlock
+// once the grace is past. While away a plain cover
 // hides the chat from the app switcher's snapshot. Past the grace, or if the
 // Mac says no, it is exactly the lock above.
 const AWAY = { on: false, at: 0 };
@@ -6759,9 +6759,11 @@ async function boot() {
     setKey("");
     $("key-btn").textContent = "Lock";
     // Every app open asks for Face ID, even when the Mac still holds a live
-    // unlock (a logout sent while iOS froze the page may not have landed).
-    // Except inside the grace period: iOS killed the page while it was away.
-    if (AUTH.unlocked && !LOCK.opened && !(AUTH.resume && await authBack())) {
+    // unlock (a logout sent while iOS froze the page may not have landed),
+    // and even inside the grace period: the grace covers only a page that
+    // stays open in the background (leavePage/backFromAway). A fresh load
+    // can't tell a swipe-away from iOS closing the app, so both ask.
+    if (AUTH.unlocked && !LOCK.opened) {
       // Awaited: its cookie-clearing reply must not land after the new unlock's cookie.
       try { await fetch(apiBase() + "/phone-api/auth/logout", { method: "POST" }); } catch (e) {}
       AUTH.unlocked = false;

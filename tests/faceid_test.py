@@ -357,7 +357,8 @@ NOW[0] += 4 * 60
 status, _, _ = req("GET", "/phone-api/active", cookie=grace_cookie)
 check("away: background poll still allowed inside the grace", status == 200)
 status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
-check("status: resume true while away inside the grace", body.get("resume") is True and body.get("unlocked") is True, body)
+check("status: away inside the grace is still unlocked, and never says resume (a fresh load asks for Face ID)",
+      body.get("unlocked") is True and "resume" not in body, body)
 status, _, _ = req("POST", "/phone-api/auth/away", cookie=grace_cookie)
 NOW[0] += 61
 status, _, _ = req("GET", "/phone-api/active", cookie=grace_cookie)
@@ -417,15 +418,24 @@ status, text = logged("POST", "/phone-api/auth/back", grace_cookie)
 check("back past the grace: locked and no back line", status == 401 and "face id: back" not in text, text)
 check("away_note: no query at all", serve.away_note(None) == "cover via unknown")
 grace_cookie = fresh_unlock()
+req("POST", "/phone-api/auth/away", cookie=grace_cookie)
+NOW[0] += 60
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("fresh load inside the grace: status has no resume", body.get("unlocked") is True and "resume" not in body, body)
+req("POST", "/phone-api/auth/logout", cookie=grace_cookie)
+status, _, _ = req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+check("the fresh load's logout drops a session left away: back is locked", status == 401)
+check("no resume helper left on the Mac side", not hasattr(faceid, "session_away"))
+grace_cookie = fresh_unlock()
 
 # faceid.py directly, on the fake clock
 token = faceid.new_session()
 faceid.mark_away(token, 300)
 NOW[0] += 120
 check("away then valid inside the grace", faceid.session_valid(token, grace=300))
-check("background polls (touch=False) do not clear away", faceid.session_away(token, 300))
+check("background polls (touch=False) do not clear away", faceid._sessions[token].get("away") is not None)
 faceid.session_valid(token, touch=True, grace=300)
-check("a request while away does not clear away either", faceid.session_away(token, 300))
+check("a request while away does not clear away either", faceid._sessions[token].get("away") is not None)
 NOW[0] += 181
 check("invalid after the grace", not faceid.session_valid(token, grace=300))
 check("and dropped", token not in faceid._sessions)
