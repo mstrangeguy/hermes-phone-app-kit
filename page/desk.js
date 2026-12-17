@@ -201,7 +201,7 @@ const PhoneDesk = (() => {
   // ------------------------------------------------------------ chats
   const CG = [["needs", "Needs you"], ["working", "Working"], ["background", "In background"], ["paused", "Paused"], ["done", "Finished, not seen"]];
   function chatLabel(c) {
-    if (c.status === "needs") return (c.block === "approval" ? "Approval" : c.block === "question" ? "Question" : "Waiting") + " · " + age(c.since);
+    if (c.status === "needs") return (c.block === "approval" ? "Approval" : c.block === "question" ? "Question" : c.failed ? "Turn failed" : "Waiting") + " · " + age(c.since);
     if (c.status === "working") return "Working · " + age(c.since);
     if (c.status === "background") return "Background · " + c.procs;
     if (c.status === "paused") return "Paused · " + age(c.since);
@@ -221,7 +221,7 @@ const PhoneDesk = (() => {
     row.append(top);
     if (c.status !== "done" && c.bar) row.append(bar(c.bar));
     let step = "";
-    if (c.status === "needs") step = "Your step: " + (c.block === "approval" ? "answer the approval" : c.block === "question" ? "answer the question" : (c.waiting_step || c.step || ""));
+    if (c.status === "needs") step = "Your step: " + (c.block === "approval" ? "answer the approval" : c.block === "question" ? "answer the question" : (c.failed ? "check the chat; send it again if you still need it" : (c.waiting_step || c.step || "")));
     else if (c.step && c.status !== "done") step = (c.status === "paused" ? "Stopped at: " : "Now: ") + c.step;
     if (step) row.append(el("div", "desk-step", step));
     if (c.said) row.append(el("div", "preview", c.said));
