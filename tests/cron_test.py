@@ -222,9 +222,9 @@ check("output needs the key", call("/phone-api/cron/output?job=aaa111&file=" + f
 # --- Face ID mode -----------------------------------------------------------
 real = (faceid.enrolled, faceid.session_valid)
 faceid.enrolled = lambda: True
-faceid.session_valid = lambda token, touch=False: False
+faceid.session_valid = lambda token, touch=False, grace=0: False
 check("locked without unlock cookie", call("/phone-api/cron")[0] == 401)
-faceid.session_valid = lambda token, touch=False: True
+faceid.session_valid = lambda token, touch=False, grace=0: True
 check("open with unlock cookie", call("/phone-api/cron", key="")[0] == 200)
 faceid.enrolled, faceid.session_valid = real
 

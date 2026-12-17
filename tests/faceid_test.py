@@ -198,7 +198,7 @@ class Passkey:
 # --- before Face ID is set up ---------------------------------------------------------
 status, body, _ = req("GET", "/phone-api/auth/status")
 check("status before setup", status == 200 and body == {"configured": False, "enrolled": False,
-                                                        "setup_open": False, "unlocked": False}, body)
+                                                        "setup_open": False, "unlocked": False, "grace_s": 0}, body)
 status, _, _ = req("GET", "/api/sessions", bearer=KEY)
 check("API key still works before enrollment", status == 200 and seen[-1]["auth"] == "Bearer " + KEY)
 status, _, _ = req("GET", "/phone-api/auth/status", login="stranger@example.com")
@@ -313,6 +313,106 @@ status, _, _ = req("GET", "/api/sessions", cookie=cookie)
 check("Lock button ends the session", status == 401)
 status, opts, _ = req("POST", "/phone-api/auth/login/options", {})
 status, _, cookie = req("POST", "/phone-api/auth/login", {"credential": phone.get(opts)})
+
+# --- grace period: leave the screen and come back without Face ID -----------------------
+def set_grace(value):
+    with open(serve.CONFIG_PATH, "w") as handle:
+        json.dump({} if value is None else {"faceid_grace_minutes": value}, handle)
+
+
+def fresh_unlock():
+    _, opts, _ = req("POST", "/phone-api/auth/login/options", {})
+    _, _, fresh = req("POST", "/phone-api/auth/login", {"credential": phone.get(opts)})
+    return fresh
+
+
+check("grace setting: absent, junk, negative, bool, text and float are 0",
+      [serve.faceid_grace_s(s) for s in ({}, {"faceid_grace_minutes": "5"}, {"faceid_grace_minutes": -3},
+                                          {"faceid_grace_minutes": True}, {"faceid_grace_minutes": 2.5},
+                                          {"faceid_grace_minutes": None})] == [0] * 6)
+check("grace setting: minutes to seconds, above 15 clamped to 15",
+      serve.faceid_grace_s({"faceid_grace_minutes": 5}) == 300 and
+      serve.faceid_grace_s({"faceid_grace_minutes": 15}) == 900 and
+      serve.faceid_grace_s({"faceid_grace_minutes": 90}) == 900)
+
+set_grace(None)
+grace_cookie = fresh_unlock()
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("status: grace_s 0 and no resume when the key is absent", body.get("grace_s") == 0 and "resume" not in body, body)
+status, _, _ = req("POST", "/phone-api/auth/away", cookie=grace_cookie)
+check("grace 0: away answers ok", status == 200)
+status, _, _ = req("GET", "/api/sessions", cookie=grace_cookie)
+check("grace 0: away drops the unlock at once (same as logout)", status == 401)
+status, _, _ = req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+check("grace 0: back after away is locked", status == 401)
+
+set_grace(5)
+grace_cookie = fresh_unlock()
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("status: grace_s 300, no resume while on screen", body.get("grace_s") == 300 and body.get("unlocked") is True
+      and "resume" not in body, body)
+status, _, _ = req("POST", "/phone-api/auth/away", cookie=grace_cookie)
+check("away answers ok without a body", status == 200)
+NOW[0] += 4 * 60
+status, _, _ = req("GET", "/phone-api/active", cookie=grace_cookie)
+check("away: background poll still allowed inside the grace", status == 200)
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("status: resume true while away inside the grace", body.get("resume") is True and body.get("unlocked") is True, body)
+status, _, _ = req("POST", "/phone-api/auth/away", cookie=grace_cookie)
+NOW[0] += 61
+status, _, _ = req("GET", "/phone-api/active", cookie=grace_cookie)
+check("background polls and a second away do not clear or stretch the grace", status == 401)
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("status: no resume and locked after the grace", body.get("unlocked") is False and "resume" not in body, body)
+status, _, _ = req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+check("back after the grace is refused (locked)", status == 401)
+
+grace_cookie = fresh_unlock()
+req("POST", "/phone-api/auth/away", cookie=grace_cookie)
+NOW[0] += 5 * 60
+status, _, _ = req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+check("back exactly at the grace is accepted", status == 200)
+status, body, _ = req("GET", "/phone-api/auth/status", cookie=grace_cookie)
+check("back clears away: unlocked, no resume", body.get("unlocked") is True and "resume" not in body, body)
+NOW[0] += 20 * 60
+status, _, _ = req("GET", "/api/sessions", cookie=grace_cookie)
+check("after back the session is an ordinary unlock again (no away clock)", status == 200)
+status, _, _ = req("POST", "/phone-api/auth/back", cookie="made-up-token")
+check("back with an unknown cookie is locked", status == 401)
+
+# faceid.py directly, on the fake clock
+token = faceid.new_session()
+faceid.mark_away(token, 300)
+NOW[0] += 120
+check("away then valid inside the grace", faceid.session_valid(token, grace=300))
+check("background polls (touch=False) do not clear away", faceid.session_away(token, 300))
+faceid.session_valid(token, touch=True, grace=300)
+check("a request while away does not clear away either", faceid.session_away(token, 300))
+NOW[0] += 181
+check("invalid after the grace", not faceid.session_valid(token, grace=300))
+check("and dropped", token not in faceid._sessions)
+token = faceid.new_session()
+faceid.mark_away(token, 0)
+check("grace 0 drops the session on away", token not in faceid._sessions)
+token = faceid.new_session()
+faceid.mark_away(token, 300)
+NOW[0] += 301
+check("back after the grace refused and dropped", not faceid.mark_back(token, 300) and token not in faceid._sessions)
+token = faceid.new_session()
+faceid.mark_away(token, 300)
+check("grace turned off while away: locked", not faceid.session_valid(token, grace=0))
+token = faceid.new_session()
+faceid.mark_away(token, 300)
+NOW[0] -= 10
+check("Mac clock moved back while away: locked", not faceid.session_valid(token, grace=300))
+NOW[0] += 10
+token = faceid.new_session()
+NOW[0] += faceid.SESSION_IDLE - 60
+faceid.mark_away(token, 300)
+NOW[0] += 120
+check("the 30-minute idle limit still applies inside the grace", not faceid.mark_back(token, 300))
+set_grace(None)
+cookie = fresh_unlock()  # the fake clock moved past the earlier unlock's idle limit
 
 # --- origin check (dashboard on :443 is same-site) ---------------------------------------
 marker_rid = "o" * 32

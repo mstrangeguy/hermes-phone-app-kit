@@ -97,6 +97,8 @@ Store app and no cloud service. Setup and settings: [README.md](README.md).
 
 - **Tailscale only.** No public address; every request must come from your own Tailscale login.
 - **Face ID** to open the app; it locks when it leaves the screen and after 10 minutes idle.
+  Optional grace period (`faceid_grace_minutes`, up to 15): switch away and come back within it
+  without Face ID; the app switcher shows a plain cover instead of your chat.
 - **The phone never holds the Hermes key.** The Mac adds it to each request.
 - **Nothing loaded from other sites**, and model output is cleaned before it's shown.
 - **"Can't reach the Mac" page** instead of a Safari error when Tailscale is off or the Mac is

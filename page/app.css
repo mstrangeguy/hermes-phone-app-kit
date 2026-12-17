@@ -791,6 +791,13 @@ button.bucket.group::after { order: 3; }
 .assistant .pic { margin: 6px 0; max-width: 85%; }
 .pic.loading { min-height: 120px; min-width: 120px; background: linear-gradient(90deg, var(--sidebar), var(--border), var(--sidebar)); background-size: 240% 100%; animation: shimmer 1.2s linear infinite; }
 .pic.missing { color: var(--muted-fg); font-size: 12px; padding: 10px 12px; min-height: 0; aspect-ratio: auto; }
+/* Face ID grace period: covers everything while the app is away, so the iOS
+   app switcher's snapshot shows no chat text. Above every sheet and viewer. */
+.privacy-cover {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+}
+.privacy-cover[hidden] { display: none; }
 .viewer {
   position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.94);
   display: flex; align-items: center; justify-content: center; overflow: hidden;

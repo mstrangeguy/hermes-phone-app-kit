@@ -254,7 +254,7 @@ function key() {
 // and this page holds only an unlock cookie it cannot read. AUTH.faceid is
 // learned from /phone-api/auth/status; if that fails the page falls back to
 // the API key, and the Mac still refuses it when Face ID is on.
-const AUTH = { faceid: false, unlocked: false, setupOpen: false };
+const AUTH = { faceid: false, unlocked: false, setupOpen: false, resume: false, graceMs: 0 };
 const LOGIN = { opts: null, at: 0, fetching: false };
 const SETUP = { opts: null, skipped: false };
 const CHALLENGE_MS = 120000;
@@ -271,6 +271,9 @@ async function loadAuth() {
     AUTH.faceid = Boolean(data.enrolled);
     AUTH.unlocked = Boolean(data.unlocked);
     AUTH.setupOpen = Boolean(data.setup_open);
+    AUTH.resume = data.resume === true;
+    const grace = Number(data.grace_s);
+    AUTH.graceMs = grace > 0 ? Math.min(grace, 15 * 60) * 1000 : 0;
   } catch (e) {}
 }
 
@@ -433,6 +436,58 @@ function resumeLocked() {
   LOCK.reloadOnShow = false;
   location.reload();
   return true;
+}
+
+// Optional grace period (config.json faceid_grace_minutes, 0 = off): leaving
+// the app and coming back within it needs no Face ID. The Mac keeps its own
+// clock (/auth/away, /auth/back) and refuses the unlock once the grace is
+// past, even if iOS killed this page meanwhile. While away a plain cover
+// hides the chat from the app switcher's snapshot. Past the grace, or if the
+// Mac says no, it is exactly the lock above.
+const AWAY = { on: false, at: 0 };
+
+function leavePage() {
+  if (!AUTH.faceid || LOCK.prompting || AWAY.on) return;
+  if (!AUTH.graceMs || !AUTH.unlocked) return lockNow();
+  AWAY.on = true;
+  AWAY.at = Date.now();
+  stashDraft();
+  $("draft").blur();
+  $("privacy-cover").hidden = false;
+  try { fetch(apiBase() + "/phone-api/auth/away", { method: "POST", keepalive: true }).catch(() => {}); }
+  catch (e) {}
+}
+
+function unstashDraft() {
+  try { sessionStorage.removeItem(DRAFT_NAME); } catch (e) {}
+}
+
+async function authBack() {
+  try {
+    const res = await fetch(apiBase() + "/phone-api/auth/back", { method: "POST" });
+    return res.ok;
+  } catch (e) { return false; }
+}
+
+// Coming back. False: carry on unlocked. True: it locked (reload, Face ID) or
+// the page left again before the Mac answered.
+async function backFromAway() {
+  if (!AWAY.on) return false;
+  AWAY.on = false;
+  const now = Date.now();
+  const ok = PhoneParts.graceResume(AWAY.at, now, AUTH.graceMs) && now - LOCK.lastInput <= IDLE_LOCK_MS &&
+    await authBack();
+  if (AWAY.on) return true;  // left again while the Mac answered: the next return decides
+  if (!ok) {
+    // Awaited, so the reload's status check cannot see the old unlock.
+    try { await fetch(apiBase() + "/phone-api/auth/logout", { method: "POST" }); } catch (e) {}
+    lockNow();
+    resumeLocked();
+    return true;
+  }
+  unstashDraft();
+  $("privacy-cover").hidden = true;
+  return false;
 }
 
 for (const name of ["pointerdown", "keydown", "input"]) {
@@ -6431,9 +6486,10 @@ $("draft").addEventListener("input", () => {
   paintQuick();
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return lockNow();
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible") return leavePage();
   pickerDone();
+  if (AWAY.on && await backFromAway()) return;
   if (resumeLocked()) return;
   autoUnlock();
   const run = liveRun(state.sessionId);
@@ -6479,7 +6535,8 @@ async function boot() {
     $("key-btn").textContent = "Lock";
     // Every app open asks for Face ID, even when the Mac still holds a live
     // unlock (a logout sent while iOS froze the page may not have landed).
-    if (AUTH.unlocked && !LOCK.opened) {
+    // Except inside the grace period: iOS killed the page while it was away.
+    if (AUTH.unlocked && !LOCK.opened && !(AUTH.resume && await authBack())) {
       // Awaited: its cookie-clearing reply must not land after the new unlock's cookie.
       try { await fetch(apiBase() + "/phone-api/auth/logout", { method: "POST" }); } catch (e) {}
       AUTH.unlocked = false;

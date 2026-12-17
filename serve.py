@@ -1104,7 +1104,7 @@ def key_refused(client, lines):
     passkey enrolled that means an unlocked Face ID session (the API key is
     ignored), otherwise the API key."""
     if faceid.enrolled():
-        if faceid.session_valid(faceid.cookie_token(lines)):
+        if faceid.session_valid(faceid.cookie_token(lines), grace=faceid_grace_s()):
             return False
         locked(client)
         return True
@@ -2427,6 +2427,22 @@ def serve_desktop_send(client, target, lines, leftover):
 # how the page works. After, every API request needs the unlock cookie, the
 # key is added on this side, and Allow once needs a Face ID signature bound to
 # that one approval. Deny never needs Face ID: refusing is always safe.
+#
+# config.json "faceid_grace_minutes" (0-15, default 0): the page may leave the
+# screen and come back within that many minutes without Face ID. The page
+# says /auth/away when it leaves and /auth/back when it returns; the Mac keeps
+# the time and refuses the session once the grace is past, so a page iOS
+# kills in the background leaves no live unlock behind. 0 = lock on leaving.
+FACEID_GRACE_MAX = 15
+
+
+def faceid_grace_s(settings=None):
+    """Seconds from faceid_grace_minutes: an integer 0-15, anything else 0."""
+    value = (load_settings() if settings is None else settings).get("faceid_grace_minutes")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return 0
+    return min(value, FACEID_GRACE_MAX) * 60
+
 
 # --- Web Push -------------------------------------------------------------------
 # The page subscribes the Home Screen app here; alerts then go out through the
@@ -2548,18 +2564,23 @@ def json_ok(client, data, cookies=()):
 def serve_auth(client, method, local, lines, leftover):
     name = local[len(AUTH_PREFIX):]
     token = faceid.cookie_token(lines)
+    grace = faceid_grace_s()
     if name == "status" and method == "GET":
         config = faceid.load_config()
-        json_ok(client, {"configured": config is not None,
-                         "enrolled": bool(config and config["credentials"]),
-                         "setup_open": faceid.setup_open(),
-                         "unlocked": faceid.session_valid(token)})
+        status = {"configured": config is not None,
+                  "enrolled": bool(config and config["credentials"]),
+                  "setup_open": faceid.setup_open(),
+                  "unlocked": faceid.session_valid(token, grace=grace),
+                  "grace_s": grace}
+        if faceid.session_away(token, grace):
+            status["resume"] = True
+        json_ok(client, status)
         return
     if method != "POST":
         json_error(client, 405, "Method Not Allowed", "bad_method", "Use POST")
         return
     try:
-        raw = read_body(client, lines, leftover) if name != "logout" else b"{}"
+        raw = read_body(client, lines, leftover) if name not in ("logout", "away", "back") else b"{}"
         data = json.loads(raw.decode("utf-8") or "{}")
     except (ValueError, UnicodeDecodeError):
         json_error(client, 400, "Bad Request", "bad_request", "Send JSON")
@@ -2585,7 +2606,7 @@ def serve_auth(client, method, local, lines, leftover):
             faceid.drop_session(token)
             json_ok(client, {"ok": True}, [faceid.session_cookie(faceid.new_session())])
         elif name == "approve/options":
-            if not faceid.session_valid(token, touch=True):
+            if not faceid.session_valid(token, touch=True, grace=grace):
                 locked(client)
                 return
             kind = data.get("kind")
@@ -2596,6 +2617,14 @@ def serve_auth(client, method, local, lines, leftover):
         elif name == "logout":
             faceid.drop_session(token)
             json_ok(client, {"ok": True}, [faceid.clear_cookie()])
+        elif name == "away":
+            faceid.mark_away(token, grace)
+            json_ok(client, {"ok": True})
+        elif name == "back":
+            if not faceid.mark_back(token, grace):
+                locked(client)
+                return
+            json_ok(client, {"ok": True})
         else:
             json_error(client, 404, "Not Found", "not_found", "Unknown")
     except faceid.AuthError as exc:
@@ -2684,7 +2713,7 @@ def handle_client(client, upstream_addr=UPSTREAM):
             token = faceid.cookie_token(lines)
             # Background polls do not count as use, so an idle page still locks.
             background = local in BACKGROUND or (method == "GET" and (rest.startswith("/v1/runs/") or local == REACTIONS_PATH))
-            if not faceid.session_valid(token, touch=not background):
+            if not faceid.session_valid(token, touch=not background, grace=faceid_grace_s()):
                 locked(client)
                 return
             if not local_api:

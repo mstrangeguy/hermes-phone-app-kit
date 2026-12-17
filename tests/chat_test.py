@@ -281,9 +281,9 @@ check("search: nothing written", db_digest(serve.STATE_DB) == before)
 # --- Face ID mode ----------------------------------------------------------------
 real = (faceid.enrolled, faceid.session_valid)
 faceid.enrolled = lambda: True
-faceid.session_valid = lambda token, touch=False: False
+faceid.session_valid = lambda token, touch=False, grace=0: False
 check("locked without unlock cookie", call(S + "?q=garage", key="")[0] == 401)
-faceid.session_valid = lambda token, touch=False: True
+faceid.session_valid = lambda token, touch=False, grace=0: True
 check("open with unlock cookie", call(R + "?session=tip1&ids=2", key="")[0] == 200)
 faceid.enrolled, faceid.session_valid = real
 server.shutdown()
@@ -697,6 +697,16 @@ ok("typed: a v0.23 phone send opens its turn for message times; a cron notice do
   J(["user", null, null, "reply"]));
 ok("typed: gateway progress finds a v0.23 send by its words",
   P.gatewayProgress([tn("user", 5, IN, "Rebooted"), tn("assistant", 6, undefined, "Good")], { text: "Rebooted", afterRowId: 4 }).saved === true);
+// Face ID grace period: the page's own away time against the grace.
+const G = 5 * 60 * 1000;
+ok("grace: back inside the grace carries on", P.graceResume(1000, 1000 + 60 * 1000, G) && P.graceResume(1000, 1000, G));
+ok("grace: back exactly at the grace carries on", P.graceResume(1000, 1000 + G, G));
+ok("grace: back past the grace locks", !P.graceResume(1000, 1000 + G + 1, G) && !P.graceResume(1000, 1000 + 3600 * 1000, G));
+ok("grace: grace 0 (or missing, junk) always locks",
+  !P.graceResume(1000, 1000, 0) && !P.graceResume(1000, 1001, undefined) && !P.graceResume(1000, 1001, "x") &&
+  !P.graceResume(1000, 1001, -5));
+ok("grace: clock jumped backwards locks", !P.graceResume(10000, 9999, G));
+ok("grace: unknown leave time locks", !P.graceResume(undefined, 1000, G) && !P.graceResume(NaN, 1000, G));
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -919,6 +929,28 @@ check("v0.23 run prompts: questions answered at /v1/runs/<id>/clarify, shown wit
       "paintQuestions(questionsHere())" in app)
 check("v0.23 run prompts: a waiting question lights the dot and the phase line",
       '(run.questions && run.questions.length) ? "approval"' in app and '"Waiting for your answer"' in app)
+
+# Face ID grace period (config faceid_grace_minutes; 0 keeps lock-on-leave)
+_leave = app.split("function leavePage() {")[1].split("\n}\n")[0] if "function leavePage() {" in app else ""
+_back = app.split("async function backFromAway() {")[1].split("\n}\n")[0] if "async function backFromAway() {" in app else ""
+_boot = app.split("async function boot() {")[1].split("\n}\n")[0] if "async function boot() {" in app else ""
+check("grace: hiding the page goes through leavePage; no grace (or locked) is today's lockNow",
+      'if (document.visibilityState !== "visible") return leavePage();' in app and
+      "if (!AUTH.graceMs || !AUTH.unlocked) return lockNow();" in _leave and
+      _leave.index("LOCK.prompting") < _leave.index("lockNow()"))
+check("grace: leaving with a grace says away (keepalive), stashes the draft and shows the cover, no logout",
+      '"/phone-api/auth/away", { method: "POST", keepalive: true }' in _leave and "stashDraft();" in _leave and
+      '$("privacy-cover").hidden = false;' in _leave and "logout" not in _leave and "showLock" not in _leave)
+check("grace: coming back uses PhoneParts.graceResume and /auth/back; otherwise logout, lockNow and reload",
+      "PhoneParts.graceResume(AWAY.at, now, AUTH.graceMs)" in _back and "await authBack()" in _back and
+      _back.index("lockNow();") < _back.index("resumeLocked();") and '$("privacy-cover").hidden = true;' in _back and
+      "if (AWAY.on && await backFromAway()) return;" in app)
+check("grace: app open still logs out, unless the Mac says resume and /auth/back answers ok",
+      "!(AUTH.resume && await authBack())" in _boot and '"/phone-api/auth/logout"' in _boot and
+      "AUTH.resume = data.resume === true;" in app)
+check("grace: the cover is plain markup in index.html (no chat text) with its CSS in app.css",
+      re.search(r'<div class="privacy-cover" id="privacy-cover" hidden[^>]*><div class="wordmark">Hermes</div></div>', html)
+      and ".privacy-cover {" in css and ".privacy-cover[hidden] { display: none; }" in css)
 
 passed = sum(results)
 print("%d/%d passed" % (passed, len(results)))

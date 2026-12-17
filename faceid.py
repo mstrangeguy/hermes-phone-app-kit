@@ -418,7 +418,17 @@ def new_session():
     return token
 
 
-def session_valid(token, touch=False):
+def _expired(entry, now, grace):
+    if now - entry["last"] > SESSION_IDLE or now - entry["created"] > SESSION_MAX:
+        return True
+    away = entry.get("away")
+    return away is not None and (grace <= 0 or now - away > grace or now < away)
+
+
+def session_valid(token, touch=False, grace=0):
+    """A live unlock. *grace* (seconds, config faceid_grace_minutes) is how
+    long a session marked away (page left the screen) stays good. Nothing but
+    mark_back clears away, and a request while away never counts as use."""
     if not token:
         return False
     now = clock()
@@ -426,11 +436,51 @@ def session_valid(token, touch=False):
         entry = _sessions.get(token)
         if not entry:
             return False
-        if now - entry["last"] > SESSION_IDLE or now - entry["created"] > SESSION_MAX:
+        if _expired(entry, now, grace):
             del _sessions[token]
             return False
-        if touch:
+        if touch and entry.get("away") is None:
             entry["last"] = now
+        return True
+
+
+def session_away(token, grace=0):
+    """True when *token* is a valid session the page left within *grace*:
+    the page may carry on without Face ID (iOS killed it in the background)."""
+    with _lock:
+        entry = _sessions.get(token or "")
+        away = entry.get("away") if entry else None
+    return away is not None and session_valid(token, grace=grace)
+
+
+def mark_away(token, grace=0):
+    """The page left the screen. With no grace this is a logout. Marking
+    again keeps the first time, so it never stretches the grace."""
+    now = clock()
+    with _lock:
+        entry = _sessions.get(token or "")
+        if not entry:
+            return
+        if grace <= 0 or _expired(entry, now, grace):
+            del _sessions[token]
+            return
+        if entry.get("away") is None:
+            entry["away"] = now
+
+
+def mark_back(token, grace=0):
+    """The page is on screen again. True and away cleared while still inside
+    the grace; otherwise the session is dropped (Face ID again)."""
+    now = clock()
+    with _lock:
+        entry = _sessions.get(token or "")
+        if not entry:
+            return False
+        if _expired(entry, now, grace):
+            del _sessions[token]
+            return False
+        entry.pop("away", None)
+        entry["last"] = now
         return True
 
 

@@ -206,11 +206,11 @@ check("media needs the key", call(q(saved), key="")[0] == 401)
 real = (faceid.enrolled, faceid.session_valid, faceid.load_config)
 faceid.enrolled = lambda: True
 faceid.load_config = lambda: {"origin": "https://phone.example", "credentials": [1]}
-faceid.session_valid = lambda token, touch=False: False
+faceid.session_valid = lambda token, touch=False, grace=0: False
 check("locked media 401", call(q(saved), key="")[0] == 401)
 check("locked upload 401", call("/phone-api/upload", "POST", PNG, key="",
                                 headers={"Origin": "https://phone.example"})[0] == 401)
-faceid.session_valid = lambda token, touch=False: True
+faceid.session_valid = lambda token, touch=False, grace=0: True
 check("unlocked media 200", call(q(saved), key="")[0] == 200)
 check("upload from another origin 403", call("/phone-api/upload", "POST", PNG, key="",
                                              headers={"Origin": "https://other.example"})[0] == 403)

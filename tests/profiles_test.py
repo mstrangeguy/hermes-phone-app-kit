@@ -253,7 +253,7 @@ check("meta needs the key", call("GET", "/phone-api/meta", key="")[0] == 401)
 
 # --- Face ID mode: the Mac adds each profile's key ----------------------------
 faceid.enrolled = lambda: True
-faceid.session_valid = lambda token, touch=True: token == "good"
+faceid.session_valid = lambda token, touch=True, grace=0: token == "good"
 faceid.cookie_token = lambda lines: "good" if any(b"cookie: s=good" in l.lower() for l in lines) else ""
 faceid.load_config = lambda: {"origin": "https://phone.example"}
 cookie = {"Cookie": "s=good"}

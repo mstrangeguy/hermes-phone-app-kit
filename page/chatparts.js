@@ -300,6 +300,17 @@
     };
   }
 
+  // Face ID grace period: the page left the screen at hiddenAt and is back at
+  // now. True only while the page's own away time is within graceMs (exactly
+  // at counts). No grace, unknown times or a clock that jumped backwards mean
+  // locked: Face ID again, as with no grace at all.
+  function graceResume(hiddenAt, now, graceMs) {
+    const grace = Number(graceMs);
+    if (!(grace > 0) || !Number.isFinite(hiddenAt) || !Number.isFinite(now)) return false;
+    const away = now - hiddenAt;
+    return away >= 0 && away <= grace;
+  }
+
   // Search hits the main list may show: cron runs only with the View setting on.
   function searchRows(rows, showAll) {
     const list = Array.isArray(rows) ? rows : [];
@@ -703,7 +714,7 @@
     TODO_TOOLS, isTodoTool, parseTodos, todoTree, todoProgress, todoWeight, todoTone, runOutcome, freshlyDone,
     HELD_TONES, dropWaiting, heldAge, toneTag,
     latestTodos, planVisible, planState, waitedOnId, stepName, segLook, rowHalt,
-    QUICK_REACTIONS, applyReaction, mine, tapDetector, searchRows,
+    QUICK_REACTIONS, applyReaction, mine, tapDetector, searchRows, graceResume,
     typedUser, gatewayRoute, coreText, gatewayProgress, gatewayStep,
     QUICK_ANSWERS, quickReplies
   };

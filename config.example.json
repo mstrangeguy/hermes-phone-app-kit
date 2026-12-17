@@ -4,6 +4,7 @@
   "port": 8643,
   "upstream_port": 8642,
   "hermes_home": "~/.hermes",
+  "faceid_grace_minutes": 0,
   "alerts": {
     "channel": "telegram",
     "chat_id": "",
