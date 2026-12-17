@@ -446,17 +446,54 @@ function resumeLocked() {
 // Mac says no, it is exactly the lock above.
 const AWAY = { on: false, at: 0 };
 
+// The app switcher's picture is taken around the time the page is hidden,
+// often before a cover put up in visibilitychange is painted. So the cover
+// goes up on the earliest signal (window blur, pagehide, then hidden) and is
+// drawn at once; the first signal rides on /auth/away so serve.log shows
+// which one a real iPhone sends. Best effort: iOS may not tell a Home Screen
+// web app in time. Applies with or without a grace period.
+let COVER = null;
+
+function coverEarly(reason) {
+  const cover = $("privacy-cover");
+  if (!PhoneParts.coverUp({ faceid: AUTH.faceid, unlocked: AUTH.unlocked, prompting: LOCK.prompting,
+                            covered: !cover.hidden })) return;
+  cover.hidden = false;
+  void cover.offsetHeight;  // flush style and layout so it is drawn in this frame
+  COVER = PhoneParts.coverNote(COVER, reason, Date.now());
+}
+
+function coverDone() {
+  $("privacy-cover").hidden = true;
+  COVER = null;
+}
+
 function leavePage() {
+  coverEarly("hidden");
   if (!AUTH.faceid || LOCK.prompting || AWAY.on) return;
   if (!AUTH.graceMs || !AUTH.unlocked) return lockNow();
   AWAY.on = true;
   AWAY.at = Date.now();
   stashDraft();
   $("draft").blur();
-  $("privacy-cover").hidden = false;
-  try { fetch(apiBase() + "/phone-api/auth/away", { method: "POST", keepalive: true }).catch(() => {}); }
+  const query = PhoneParts.coverQuery(COVER, Date.now());
+  try { fetch(apiBase() + "/phone-api/auth/away" + query, { method: "POST", keepalive: true }).catch(() => {}); }
   catch (e) {}
 }
+
+// Capture, so it runs before other handlers; element blurs also pass through
+// a capturing window listener, so only the window's own blur counts.
+window.addEventListener("blur", (event) => {
+  if (event.target === window) coverEarly("blur");
+}, { capture: true });
+window.addEventListener("pagehide", () => coverEarly("pagehide"));
+// Back without having left (Control Center, a notification pulled down, a
+// system alert): take the cover down. A real leave is undone by backFromAway
+// or the lock. Element focus events don't bubble, so this is the window's own.
+window.addEventListener("focus", () => {
+  if (PhoneParts.coverDown({ covered: !$("privacy-cover").hidden, visible: document.visibilityState === "visible",
+                             away: AWAY.on })) coverDone();
+});
 
 function unstashDraft() {
   try { sessionStorage.removeItem(DRAFT_NAME); } catch (e) {}
@@ -486,7 +523,7 @@ async function backFromAway() {
     return true;
   }
   unstashDraft();
-  $("privacy-cover").hidden = true;
+  coverDone();
   return false;
 }
 

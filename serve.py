@@ -2561,7 +2561,23 @@ def json_ok(client, data, cookies=()):
                   ["Set-Cookie: " + c for c in cookies])
 
 
-def serve_auth(client, method, local, lines, leftover):
+COVER_SIGNALS = ("blur", "pagehide", "hidden")
+
+
+def away_note(query):
+    """serve.log text for /auth/away?via=&ms=: which leave signal put the
+    page's privacy cover up first, and how many ms before the page was hidden.
+    Only the fixed signal names and an integer 0-60000 get through."""
+    query = query or {}
+    via = (query.get("via") or [""])[0]
+    note = "cover via %s" % (via if via in COVER_SIGNALS else "unknown")
+    ms = (query.get("ms") or [""])[0]
+    if 0 < len(ms) <= 5 and ms.isascii() and ms.isdigit() and int(ms) <= 60000:
+        note += ", %d ms early" % int(ms)
+    return note
+
+
+def serve_auth(client, method, local, lines, leftover, query=None):
     name = local[len(AUTH_PREFIX):]
     token = faceid.cookie_token(lines)
     grace = faceid_grace_s()
@@ -2619,11 +2635,13 @@ def serve_auth(client, method, local, lines, leftover):
             json_ok(client, {"ok": True}, [faceid.clear_cookie()])
         elif name == "away":
             faceid.mark_away(token, grace)
+            log("face id: away (%s)" % away_note(query))
             json_ok(client, {"ok": True})
         elif name == "back":
             if not faceid.mark_back(token, grace):
                 locked(client)
                 return
+            log("face id: back")
             json_ok(client, {"ok": True})
         else:
             json_error(client, 404, "Not Found", "not_found", "Unknown")
@@ -2698,7 +2716,7 @@ def handle_client(client, upstream_addr=UPSTREAM):
             json_error(client, 403, "Forbidden", "bad_origin", "Wrong origin")
             return
         if local.startswith(AUTH_PREFIX):
-            serve_auth(client, method, local, lines, leftover)
+            serve_auth(client, method, local, lines, leftover, query_of(target))
             return
         # /p/<profile>/... goes to that profile on the same Hermes listener,
         # with that profile's key. "rest" is the path inside the profile.

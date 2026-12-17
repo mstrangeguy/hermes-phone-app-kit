@@ -380,6 +380,44 @@ check("after back the session is an ordinary unlock again (no away clock)", stat
 status, _, _ = req("POST", "/phone-api/auth/back", cookie="made-up-token")
 check("back with an unknown cookie is locked", status == 401)
 
+# serve.log lines for away/back: which leave signal put the privacy cover up first
+def logged(method, path, cookie):
+    """Run one request and return what serve.log() wrote (it writes to stderr)."""
+    capture = os.path.join(work, "stderr-capture.txt")
+    saved = sys.stderr
+    try:
+        with open(capture, "w") as handle:
+            sys.stderr = handle
+            status, _, _ = req(method, path, cookie=cookie)
+    finally:
+        sys.stderr = saved
+    with open(capture) as handle:
+        return status, handle.read()
+
+
+grace_cookie = fresh_unlock()
+status, text = logged("POST", "/phone-api/auth/away?via=blur&ms=120", grace_cookie)
+check("away log: signal and how early", status == 200 and "face id: away (cover via blur, 120 ms early)" in text, text)
+status, text = logged("POST", "/phone-api/auth/back", grace_cookie)
+check("back log: face id: back", status == 200 and text.rstrip().endswith("face id: back"), text)
+status, text = logged("POST", "/phone-api/auth/away?via=pagehide&ms=60000", grace_cookie)
+check("away log: pagehide, 60000 ms is the top", "(cover via pagehide, 60000 ms early)" in text, text)
+req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+status, text = logged("POST", "/phone-api/auth/away?via=%3Cscript%3E&ms=5", grace_cookie)
+check("away log: a signal not on the list logs unknown", "(cover via unknown, 5 ms early)" in text and "script" not in text, text)
+req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+for bad in ("-5", "abc", "60001", "1e3", "%EF%BC%95", "1" * 400):
+    status, text = logged("POST", "/phone-api/auth/away?via=hidden&ms=" + bad, grace_cookie)
+    check("away log: ms=%s is dropped" % bad[:12], status == 200 and "(cover via hidden)" in text, text)
+    req("POST", "/phone-api/auth/back", cookie=grace_cookie)
+status, text = logged("POST", "/phone-api/auth/away", grace_cookie)
+check("away log: an old page with no query still logs", status == 200 and "(cover via unknown)" in text, text)
+NOW[0] += 6 * 60
+status, text = logged("POST", "/phone-api/auth/back", grace_cookie)
+check("back past the grace: locked and no back line", status == 401 and "face id: back" not in text, text)
+check("away_note: no query at all", serve.away_note(None) == "cover via unknown")
+grace_cookie = fresh_unlock()
+
 # faceid.py directly, on the fake clock
 token = faceid.new_session()
 faceid.mark_away(token, 300)

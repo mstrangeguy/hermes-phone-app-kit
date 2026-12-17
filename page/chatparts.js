@@ -371,6 +371,38 @@
     return away >= 0 && away <= grace;
   }
 
+  // App-switcher privacy cover. iOS takes the switcher's picture around the
+  // time the page is hidden, so the cover goes up on the first leave signal
+  // (window blur, pagehide, then visibilitychange). Up only while unlocked
+  // with Face ID on, and never while a sheet the page opened itself is up
+  // (Face ID, notifications, photo picker: LOCK.prompting).
+  const COVER_SIGNALS = ["blur", "pagehide", "hidden"];
+  function coverUp(s) {
+    return Boolean(s && s.faceid && s.unlocked && !(Number(s.prompting) > 0) && !s.covered);
+  }
+
+  // Down again only when the page never really left (Control Center, a
+  // notification pulled down): visible and not away. A real leave is undone
+  // by the grace return or the lock.
+  function coverDown(s) {
+    return Boolean(s && s.covered && s.visible && !s.away);
+  }
+
+  // The first signal of a leave wins; later ones don't overwrite it.
+  function coverNote(prev, reason, now) {
+    if (prev && prev.reason) return prev;
+    return { reason: COVER_SIGNALS.includes(reason) ? reason : "hidden", at: Number(now) || 0 };
+  }
+
+  // Query for /phone-api/auth/away: which signal came first and how many ms
+  // before the page was hidden (0-60000), so serve.log shows what iOS sends.
+  function coverQuery(cover, now) {
+    const via = cover && COVER_SIGNALS.includes(cover.reason) ? cover.reason : "hidden";
+    let ms = cover ? Math.round(Number(now) - Number(cover.at)) : 0;
+    if (!Number.isFinite(ms) || ms < 0) ms = 0;
+    return "?via=" + via + "&ms=" + Math.min(ms, 60000);
+  }
+
   // Search hits the main list may show: cron runs only with the View setting on.
   function searchRows(rows, showAll) {
     const list = Array.isArray(rows) ? rows : [];
@@ -775,6 +807,7 @@
     HELD_TONES, dropWaiting, heldAge, toneTag,
     latestTodos, planVisible, planState, waitedOnId, stepName, segLook, rowHalt,
     QUICK_REACTIONS, applyReaction, mine, tapDetector, searchRows, graceResume,
+    COVER_SIGNALS, coverUp, coverDown, coverNote, coverQuery,
     LONG_PRESS_MS, tapCounts, SELECT_HOLD_MS, renderWait,
     quickRowShown, draftHeight, stickWrite, composerOutside,
     typedUser, gatewayRoute, coreText, gatewayProgress, gatewayStep,

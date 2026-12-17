@@ -750,6 +750,29 @@ ok("grace: grace 0 (or missing, junk) always locks",
   !P.graceResume(1000, 1001, -5));
 ok("grace: clock jumped backwards locks", !P.graceResume(10000, 9999, G));
 ok("grace: unknown leave time locks", !P.graceResume(undefined, 1000, G) && !P.graceResume(NaN, 1000, G));
+
+// App-switcher privacy cover: up on the earliest leave signal.
+const CV = { faceid: true, unlocked: true, prompting: 0, covered: false };
+ok("cover: up when unlocked with Face ID on", P.coverUp(CV));
+ok("cover: not while a Face ID, notification or picker sheet is up",
+  !P.coverUp(Object.assign({}, CV, { prompting: 1 })) && !P.coverUp(Object.assign({}, CV, { prompting: 2 })));
+ok("cover: not on the lock screen or with Face ID off",
+  !P.coverUp(Object.assign({}, CV, { unlocked: false })) && !P.coverUp(Object.assign({}, CV, { faceid: false })));
+ok("cover: not again when already up", !P.coverUp(Object.assign({}, CV, { covered: true })) && !P.coverUp(null));
+ok("cover: down on focus only when visible and not away",
+  P.coverDown({ covered: true, visible: true, away: false }) &&
+  !P.coverDown({ covered: true, visible: false, away: false }) &&
+  !P.coverDown({ covered: true, visible: true, away: true }) &&
+  !P.coverDown({ covered: false, visible: true, away: false }));
+const first = P.coverNote(null, "blur", 1000);
+ok("cover: first signal remembered with its time", first.reason === "blur" && first.at === 1000);
+ok("cover: a second signal doesn't overwrite the first", P.coverNote(first, "hidden", 1300) === first);
+ok("cover: unknown signal noted as hidden", P.coverNote(null, "focus", 5).reason === "hidden");
+ok("cover: away query says which signal and how early", P.coverQuery(first, 1120) === "?via=blur&ms=120");
+ok("cover: away query with no early signal", P.coverQuery(null, 1000) === "?via=hidden&ms=0");
+ok("cover: away query clamps the time to 0-60000",
+  P.coverQuery(first, 500) === "?via=blur&ms=0" && P.coverQuery(first, 1000 + 999999) === "?via=blur&ms=60000" &&
+  P.coverQuery({ reason: "pagehide", at: NaN }, 1000) === "?via=pagehide&ms=0");
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -1027,13 +1050,37 @@ check("grace: hiding the page goes through leavePage; no grace (or locked) is to
       'if (document.visibilityState !== "visible") return leavePage();' in app and
       "if (!AUTH.graceMs || !AUTH.unlocked) return lockNow();" in _leave and
       _leave.index("LOCK.prompting") < _leave.index("lockNow()"))
-check("grace: leaving with a grace says away (keepalive), stashes the draft and shows the cover, no logout",
-      '"/phone-api/auth/away", { method: "POST", keepalive: true }' in _leave and "stashDraft();" in _leave and
-      '$("privacy-cover").hidden = false;' in _leave and "logout" not in _leave and "showLock" not in _leave)
+check("grace: leaving with a grace says away (keepalive, with the cover's first signal), stashes the draft, no logout",
+      '"/phone-api/auth/away" + query, { method: "POST", keepalive: true }' in _leave and
+      "const query = PhoneParts.coverQuery(COVER, Date.now());" in _leave and "stashDraft();" in _leave and
+      "logout" not in _leave and "showLock" not in _leave)
 check("grace: coming back uses PhoneParts.graceResume and /auth/back; otherwise logout, lockNow and reload",
       "PhoneParts.graceResume(AWAY.at, now, AUTH.graceMs)" in _back and "await authBack()" in _back and
-      _back.index("lockNow();") < _back.index("resumeLocked();") and '$("privacy-cover").hidden = true;' in _back and
+      _back.index("lockNow();") < _back.index("resumeLocked();") and "coverDone();" in _back and
       "if (AWAY.on && await backFromAway()) return;" in app)
+
+# Privacy cover up on the earliest leave signal (blur, pagehide, hidden)
+desk = read("page/desk.js")
+_cover = app.split("function coverEarly(reason) {")[1].split("\n}\n")[0] if "function coverEarly(reason) {" in app else ""
+check("cover: leavePage puts the cover up first thing, before the grace/lock logic",
+      _leave.strip().startswith('coverEarly("hidden");'))
+check("cover: coverEarly follows PhoneParts.coverUp, un-hides, flushes layout and keeps the first signal",
+      "PhoneParts.coverUp({ faceid: AUTH.faceid, unlocked: AUTH.unlocked, prompting: LOCK.prompting," in _cover and
+      "cover.hidden = false;" in _cover and "void cover.offsetHeight;" in _cover and
+      _cover.index("cover.hidden = false;") < _cover.index("void cover.offsetHeight;") and
+      "COVER = PhoneParts.coverNote(COVER, reason, Date.now());" in _cover)
+check("cover: window blur (capture, window's own only) and pagehide put it up",
+      re.search(r'window\.addEventListener\("blur", \(event\) => \{\s*if \(event\.target === window\) coverEarly\("blur"\);\s*\}, \{ capture: true \}\);', app)
+      and 'window.addEventListener("pagehide", () => coverEarly("pagehide"));' in app)
+check("cover: window focus takes it down only via PhoneParts.coverDown (visible, not away)",
+      re.search(r'window\.addEventListener\("focus", \(\) => \{\s*if \(PhoneParts\.coverDown\(\{ covered: !\$\("privacy-cover"\)\.hidden, '
+                r'visible: document\.visibilityState === "visible",\s*away: AWAY\.on \}\)\) coverDone\(\);', app)
+      and 'window.addEventListener("focus", pickerDone);' in app)
+check("cover: only coverEarly shows it and only coverDone hides it",
+      app.count('$("privacy-cover").hidden = true;') == 1 and app.count("cover.hidden = false;") == 1 and
+      '$("privacy-cover").hidden = false' not in app)
+check("cover: desk.js confirm counts as prompting so the cover doesn't flash",
+      "confirm(" in desk and desk.count("confirm(") == 1 and "lock.prompting++;" in desk and "askFirst(\"Have Hermes" in desk)
 check("grace: app open still logs out, unless the Mac says resume and /auth/back answers ok",
       "!(AUTH.resume && await authBack())" in _boot and '"/phone-api/auth/logout"' in _boot and
       "AUTH.resume = data.resume === true;" in app)

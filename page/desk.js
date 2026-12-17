@@ -327,6 +327,15 @@ const PhoneDesk = (() => {
     row.addEventListener("click", () => { S.open = S.open === "f:" + f.id ? "" : "f:" + f.id; rerender(); });
     return row;
   }
+  // A system dialog may blur the window without leaving the app; counted as
+  // prompting (LOCK lives in app.js) so the privacy cover doesn't flash. The
+  // count drops a moment later, after any blur/focus the dialog queued.
+  function askFirst(text) {
+    const lock = typeof LOCK !== "undefined" ? LOCK : null;
+    if (lock) lock.prompting++;
+    try { return confirm(text); }
+    finally { if (lock) setTimeout(() => { lock.prompting = Math.max(0, lock.prompting - 1); }, 300); }
+  }
   function renderFocus(root) {
     const fo = (S.data || {}).focus || {};
     const rr = fo.rerank || {};
@@ -334,7 +343,7 @@ const PhoneDesk = (() => {
     const head = el("div", "desk-buttons desk-pad");
     head.append(btn("desk-btn", running ? "Re-ranking · " + rr.left + " of " + rr.total + " left" : "Re-rank all", () => {
       if (running) return;
-      if (!confirm("Have Hermes judge every Focus item again? It takes several minutes and uses tokens.")) return;
+      if (!askFirst("Have Hermes judge every Focus item again? It takes several minutes and uses tokens.")) return;
       act({ action: "rerank" });
     }));
     root.append(head);
