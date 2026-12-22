@@ -34,7 +34,7 @@ async function api(url, opts) {
     STATE.gets++;
     if (STATE.onGet) STATE.onGet(STATE.gets); // e.g. a tap made while this reload is on its way
     const now = JSON.parse(JSON.stringify(STATE.snap)); // what the Mac has at this moment
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, STATE.getDelay || 0)); // a slow answer (F-0139 r4)
     if (STATE.getFail && STATE.gets > 1) return { ok: false };
     return { ok: true, json: async () => now };
   }
@@ -44,6 +44,11 @@ async function api(url, opts) {
   const a = Array.isArray(STATE.answer) ? STATE.answer.shift() : STATE.answer;
   // the Mac keeps what it saved: the next snapshot shows it
   if (a && a.ok !== false && body.action === "task_update" && "done" in body) STATE.snap.list.find((t) => t.id === body.id).done = body.done;
+  // a step save as the Mac applies it (backend/desk_phone.py): a target value when the page sends one, else a toggle
+  if (a && a.ok !== false && body.action === "task_update" && "step" in body) {
+    const s = STATE.snap.list.find((t) => t.id === body.id).steps[body.step];
+    s.ok = "ok" in body ? !!body.ok : !s.ok;
+  }
   return { ok: true, json: async () => a };
 }
 const ctx = { document, api, errorMessage: async () => "error", showKey: () => {}, openStatusLink: () => {}, statusCard: () => new El("div"),
@@ -67,7 +72,7 @@ function snap() {
 (async () => {
   const root = new El("div");
   async function fresh(tab, answer) {
-    STATE.snap = snap(); STATE.answer = Array.isArray(answer) ? answer.slice() : answer; STATE.posts = []; STATE.gets = 0; STATE.onGet = null; STATE.getFail = false; STATE.delays = [];
+    STATE.snap = snap(); STATE.answer = Array.isArray(answer) ? answer.slice() : answer; STATE.posts = []; STATE.gets = 0; STATE.onGet = null; STATE.getFail = false; STATE.delays = []; STATE.getDelay = 0;
     D.state.tab = tab; D.state.open = ""; D.state.note = "";
     await D.load(); D.render(root);
   }
@@ -214,6 +219,62 @@ function snap() {
   check("F-0111 r3 nothing listed but older unread: no 'No recaps yet.'", !find(root, (e) => e.textContent === "No recaps yet."));
   STATE.snap.older_unread = 0; await D.load(); D.render(root);
   check("F-0111 r3 nothing at all: 'No recaps yet.' still shows", !!find(root, (e) => e.textContent === "No recaps yet."));
+
+  // F-0139: a step tap sends the value it shows (not a toggle), so a failed tap and a saved one with a failed reload end
+  // with the screen and the Mac agreeing; the note says "undone" only when an undo was applied
+  await fresh("list", { ok: true });
+  D.state.open = "t:t1"; D.render(root);
+  find(root, (e) => (e.className || "").startsWith("desk-substep")).click(); await quiet();
+  check("F-0139 a step tap sends the value it shows", STATE.posts[0] && STATE.posts[0].step === 0 && STATE.posts[0].ok === true, STATE.posts);
+  await fresh("list", [FAIL, { ok: true }]);
+  STATE.getFail = true;
+  D.state.open = "t:t1"; D.render(root);
+  find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  D.render(root); find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  await quiet();
+  check("F-0139 failed tap, then a saved tap, reload fails: the screen matches the Mac", task().steps[0].ok === STATE.snap.list[0].steps[0].ok, [task().steps[0].ok, STATE.snap.list[0].steps[0].ok, STATE.posts]);
+  check("F-0139 ... and the note doesn't claim an undo that didn't happen", D.state.note.includes("nothing was saved") && !D.state.note.includes("undone"), D.state.note);
+
+  // F-0139 r2 (openai): two quick taps whose requests would reach the Mac out of order (the first one slower) still end
+  // with the Mac on the last tap: saves go out one at a time, in tap order
+  await fresh("list", [{ ok: true }, { ok: true }]);
+  STATE.delays = [60, 0];
+  D.state.open = "t:t1"; D.render(root);
+  find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  D.render(root); find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  await quiet();
+  check("F-0139 r2 two taps, first request slower: the Mac ends on the last tap, like the screen", STATE.snap.list[0].steps[0].ok === false && task().steps[0].ok === false, [STATE.snap.list[0].steps[0].ok, task().steps[0].ok, STATE.posts]);
+  // r2 (opus, fable, grok): a failed Mark all read with a failed reload says "undone" (its undo applied)
+  await fresh("recaps", { ok: false, error: "disk full" });
+  STATE.getFail = true;
+  STATE.snap.recaps = [{ id: "u1", at: 3, unread: true, kind: "fyi", source: "x", headline: "h", body: "" }]; await D.load(); D.render(root);
+  const mar = find(root, (e) => e.textContent === "Mark all read" && e.tagName === "BUTTON");
+  if (mar) { mar.click(); await quiet(); }
+  check("F-0139 r2 a failed Mark all read with a failed reload is undone on screen and says so", !!mar && D.state.data.recaps[0].unread === true && D.state.note.includes("undone"), [!!mar, D.state.note]);
+
+  // F-0139 r3 (openai): a poll that answers while a save is still on its way may predate that save: it is dropped, so the
+  // screen keeps the last tap (the Mac's next answer after the saves shows it)
+  await fresh("list", [{ ok: true }, { ok: true }]);
+  STATE.delays = [0, 80];
+  D.state.open = "t:t1"; D.render(root);
+  find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  D.render(root); find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  await new Promise((r) => setTimeout(r, 20)); // the first save answered, the second is on its way
+  await D.load();
+  await quiet();
+  check("F-0139 r3 a poll answering mid-save doesn't put an older state on screen: the screen matches the Mac", task().steps[0].ok === STATE.snap.list[0].steps[0].ok && task().steps[0].ok === false, [task().steps[0].ok, STATE.snap.list[0].steps[0].ok]);
+
+  // F-0139 r4 (openai, grok): a poll that started between the two saves (the Mac had the first tap) but answers only after
+  // the second save succeeded is dropped too: a save that finishes makes any poll already on its way stale
+  await fresh("list", [{ ok: true }, { ok: true }]);
+  STATE.delays = [0, 40];
+  D.state.open = "t:t1"; D.render(root);
+  find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  D.render(root); find(root, (e) => (e.className || "").startsWith("desk-substep")).click();
+  await new Promise((r) => setTimeout(r, 15)); // first save answered, second on its way
+  STATE.getDelay = 100; const poll = D.load(); STATE.getDelay = 0;
+  await poll; await quiet();
+  check("F-0139 r4 a poll started between the saves and answered after the last: the screen keeps the last tap, like the Mac", task().steps[0].ok === false && STATE.snap.list[0].steps[0].ok === false, [task().steps[0].ok, STATE.snap.list[0].steps[0].ok]);
 
   console.log("desk_page_test: " + passes + " passed, " + fails + " failed");
   process.exit(fails ? 1 : 0);

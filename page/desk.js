@@ -62,7 +62,8 @@ const PhoneDesk = (() => {
       const data = await res.json();
       // the Mac helper failed outright: it answers 200 with {ok:false}; keep what is on screen and say why
       if (data && data.ok === false) throw new Error(data.error || "The Mac could not read the Desk");
-      if (seq !== S.seq) return false;
+      // superseded, or a save is still on its way: this answer may predate it (F-0139), keep the screen's taps
+      if (seq !== S.seq || inflight) return false;
       S.data = data;
       S.refreshedAt = Date.now(); // only a snapshot that arrived counts as a refresh
       // sections the Mac could not read come back empty and named in "errors": say so instead of showing "nothing"
@@ -115,14 +116,21 @@ const PhoneDesk = (() => {
     const old = obj[key];
     keys[key] = mine;
     obj[key] = v;
-    return () => { if (keys[key] === mine) { obj[key] = old; keys[key] = prev; } };
+    // returns whether it applied (F-0139: the note says "undone" only when something was)
+    return () => { if (keys[key] === mine) { obj[key] = old; keys[key] = prev; return true; } return false; };
   }
+  // Saves go to the Mac one at a time, in tap order (F-0139): a step tap sends the value it shows, so two quick taps
+  // whose requests overtook each other would leave the Mac on the first tap's value.
+  let sendQ = Promise.resolve();
   async function save(body, undo) {
     const n = ++taps; // tap order: undos run newest tap first, whatever order the answers came back in
     inflight++;
     S.seq++;
-    const out = await act(body, true);
+    const turn = sendQ.then(() => act(body, true));
+    sendQ = turn.then(() => {}, () => {});
+    const out = await turn;
     inflight--;
+    S.seq++; // a poll already on its way may have read the Mac before this save landed (F-0139): it is stale now
     if (!(out && out.ok !== false)) {
       failed = (out && out.error) || "That change didn't reach the Mac";
       if (undo) undos.push([n, undo]);
@@ -137,12 +145,14 @@ const PhoneDesk = (() => {
       if (ok === true) { shown = true; break; }
       if (S.seq === seq + 1) break; // not superseded: the reload itself failed
     }
-    if (!shown) for (const [, u] of undos.sort((a, b) => b[0] - a[0])) u();
+    let undone = false;
+    if (!shown) for (const [, u] of undos.sort((a, b) => b[0] - a[0])) undone = u() === true || undone;
     undos = [];
     const note = failed;
     failed = "";
     reconciling = false;
-    S.note = shown ? note : note + ". The Desk could not reload either, so that change was undone on screen; it shows the Mac's state again at the next refresh.";
+    S.note = shown ? note : undone ? note + ". The Desk could not reload either, so that change was undone on screen; it shows the Mac's state again at the next refresh."
+      : note + ". The Desk could not reload either; it shows the Mac's state again at the next refresh.";
     rerender();
   }
   let ROOT = null;
@@ -228,7 +238,7 @@ const PhoneDesk = (() => {
         const upto = Math.max(Number((S.data || {}).mark_upto) || 0, ...((S.data || {}).recaps || []).map((r) => Number(r.at) || 0)) || undefined;
         const us = unread.map((r) => setLocal(r, "unread", false)).concat(older ? [setLocal(S.data, "older_unread", 0)] : []);
         rerender();
-        save({ action: "recap_read", ids, read: true, upto }, () => us.forEach((u) => u()));
+        save({ action: "recap_read", ids, read: true, upto }, () => us.map((u) => u()).some((x) => x === true)); // every undo runs; applied if any did
       }));
     }
     if (total) card.append(buttons);
@@ -341,7 +351,7 @@ const PhoneDesk = (() => {
     row.append(top);
     if (S.open === "t:" + t.id) {
       steps.forEach((s, i) => {
-        const st = btn("desk-substep" + (s.ok ? " ok" : ""), s.t || "", () => { const u = setLocal(s, "ok", !s.ok); rerender(); save({ action: "task_update", id: t.id, step: i }, u); });
+        const st = btn("desk-substep" + (s.ok ? " ok" : ""), s.t || "", () => { const u = setLocal(s, "ok", !s.ok); rerender(); save({ action: "task_update", id: t.id, step: i, ok: s.ok }, u); }); // the value shown, not a toggle (F-0139)
         row.append(st);
       });
       if (t.note) row.append(el("div", "desk-dim desk-note", t.note));
