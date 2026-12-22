@@ -157,7 +157,7 @@ const PhoneDesk = (() => {
   // ------------------------------------------------------------ counts
   function counts() {
     const d = S.data || {};
-    const recaps = (d.recaps || []).filter((r) => r.unread).length;
+    const recaps = (d.recaps || []).filter((r) => r.unread).length + (d.older_unread || 0); // F-0111: the whole feed
     const needs = (d.chats || []).filter((c) => c.status === "needs").length;
     const now = ((d.focus || {}).items || []).filter((f) => f.group === "now").length;
     const late = (d.list || []).filter((t) => !t.done && t.due && new Date(t.due) < new Date()).length;
@@ -206,8 +206,11 @@ const PhoneDesk = (() => {
   function catchupCard() {
     const card = el("div", "desk-card desk-catch");
     const unread = ((S.data || {}).recaps || []).filter((r) => r.unread);
+    // F-0111 (D15): unread recaps the phone doesn't list (the Mac sends how many) count too
+    const older = (S.data || {}).older_unread || 0, total = unread.length + older;
     const head = el("div", "row");
-    head.append(el("span", "name", unread.length ? unread.length + " new since you last looked" : "You're caught up"));
+    head.append(el("span", "name", total ? total + " new since you last looked" + (older ? " (showing " + unread.length + ")" : "")
+                                         : "You're caught up"));
     card.append(head);
     const buttons = el("div", "desk-buttons");
     if (unread.length) {
@@ -216,14 +219,19 @@ const PhoneDesk = (() => {
         S.catchup = null;
         act({ action: "catchup" }).then((out) => { if (out && out.ok !== false) { S.catchup = out; rerender(); } });
       }));
+    }
+    if (total) {
       buttons.append(btn("desk-btn", "Mark all read", () => {
         const ids = unread.map((r) => r.id);
-        const us = unread.map((r) => setLocal(r, "unread", false));
+        // read up to the newest recap listed, so every older one is read too, listed or not (D15)
+        // (the Mac's mark_upto: the newest recap it has, even when the phone lists none of the newest)
+        const upto = Math.max(Number((S.data || {}).mark_upto) || 0, ...((S.data || {}).recaps || []).map((r) => Number(r.at) || 0)) || undefined;
+        const us = unread.map((r) => setLocal(r, "unread", false)).concat(older ? [setLocal(S.data, "older_unread", 0)] : []);
         rerender();
-        save({ action: "recap_read", ids, read: true }, () => us.forEach((u) => u()));
+        save({ action: "recap_read", ids, read: true, upto }, () => us.forEach((u) => u()));
       }));
     }
-    if (unread.length) card.append(buttons);
+    if (total) card.append(buttons);
     if (S.busy === "catchup") card.append(el("div", "desk-dim", "Hermes is summarizing the unread recaps. About 10-20 seconds."));
     if (S.catchup && Array.isArray(S.catchup.items)) {
       const ol = el("ol", "desk-catchlist");
@@ -249,7 +257,8 @@ const PhoneDesk = (() => {
     const unread = rs.filter((r) => r.unread), read = rs.filter((r) => !r.unread);
     if (unread.length) { root.append(el("div", "desk-group", "Unread")); unread.forEach((r) => root.append(recapRow(r))); }
     if (read.length) { root.append(el("div", "desk-group", "Earlier")); read.slice(0, 40).forEach((r) => root.append(recapRow(r))); }
-    if (!rs.length) root.append(el("div", "empty", "No recaps yet."));
+    // nothing listed can still mean unread recaps the phone doesn't list (F-0111): the header above counts them
+    if (!rs.length && !((S.data || {}).older_unread > 0)) root.append(el("div", "empty", "No recaps yet."));
     const cards = (S.data || {}).phone_cards || [];
     if (cards.length && typeof statusCard === "function") {
       root.append(el("div", "desk-group", "This phone app"));

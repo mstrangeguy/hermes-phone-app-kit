@@ -185,6 +185,36 @@ function snap() {
   find(root, (e) => (e.className || "").includes("desk-recap")).click(); await quiet();
   check("recap tap: failed read mark keeps it unread", D.state.data.recaps[0].unread === true);
 
+  // F-0111 (D15): unread recaps beyond the 80 the phone lists are counted, and Mark all read sends the read-up-to time
+  await fresh("recaps", { ok: true });
+  D.state.data.older_unread = 40; D.render(root);
+  const head111 = find(root, (e) => (e.className || "") === "name" && /new since/.test(e.textContent));
+  check("F-0111 header counts the unread beyond the list", !!head111 && head111.textContent.includes("42 new") && head111.textContent.includes("showing 2"), head111 && head111.textContent);
+  find(root, (e) => e.textContent === "Mark all read" && e.tagName === "BUTTON").click(); await quiet();
+  const p111 = STATE.posts[0] || {};
+  check("F-0111 Mark all read sends upto = the newest listed recap", p111.upto === 2 && (p111.ids || []).length === 2, p111);
+  // only older recaps unread (the Mac says 3); the save fails and the reload fails too: the local undo brings the count back
+  await fresh("recaps", RFAIL);
+  STATE.snap.recaps.forEach((r) => { r.unread = false; }); STATE.snap.older_unread = 3; await D.load(); D.render(root);
+  const mb = find(root, (e) => e.textContent === "Mark all read" && e.tagName === "BUTTON");
+  check("F-0111 Mark all read is offered when only older recaps are unread", !!mb);
+  STATE.getFail = true;
+  if (mb) { mb.click(); await quiet(); }
+  check("F-0111 a failed Mark all read (reload failed too) brings the older count back", D.state.data.older_unread === 3, D.state.data.older_unread);
+
+  // r2 (openai): nothing listed (the newest are routine, hidden) but older unread: Mark all read sends the Mac's mark_upto
+  await fresh("recaps", { ok: true });
+  STATE.snap.recaps = []; STATE.snap.older_unread = 1; STATE.snap.mark_upto = 5; await D.load(); D.render(root);
+  const mb2 = find(root, (e) => e.textContent === "Mark all read" && e.tagName === "BUTTON");
+  if (mb2) { mb2.click(); await quiet(); }
+  check("F-0111 r2 nothing listed: Mark all read sends upto = the Mac's mark_upto", (STATE.posts[0] || {}).upto === 5, STATE.posts[0]);
+  // r3 (openai): with nothing listed but older unread, the page doesn't say "No recaps yet."
+  await fresh("recaps", { ok: true });
+  STATE.snap.recaps = []; STATE.snap.older_unread = 1; STATE.snap.mark_upto = 5; await D.load(); D.render(root);
+  check("F-0111 r3 nothing listed but older unread: no 'No recaps yet.'", !find(root, (e) => e.textContent === "No recaps yet."));
+  STATE.snap.older_unread = 0; await D.load(); D.render(root);
+  check("F-0111 r3 nothing at all: 'No recaps yet.' still shows", !!find(root, (e) => e.textContent === "No recaps yet."));
+
   console.log("desk_page_test: " + passes + " passed, " + fails + " failed");
   process.exit(fails ? 1 : 0);
 })();
