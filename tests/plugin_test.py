@@ -136,6 +136,7 @@ names = wait_for(markers)
 decide(names[0][:-5], "deny")
 t2.join(5)
 check("deny resolved the wait", out2.get("d", {}).get("choice") == "deny")
+check("marker removed after deny", wait_for(lambda: not markers()))  # the next case reads the first marker it finds
 
 # 5. Answered on the desktop: marker goes, a late phone decision does nothing.
 settles = []
