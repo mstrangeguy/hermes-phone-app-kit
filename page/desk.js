@@ -52,26 +52,30 @@ const PhoneDesk = (() => {
   }
 
   // ------------------------------------------------------------ data
+  // Resolves true when this load put the Mac's answer on screen (not superseded, not failed).
   async function load() {
     const seq = ++S.seq;
+    let shown = false;
     try {
       const res = await api("/phone-api/desk");
       if (!res.ok) throw new Error(await errorMessage(res));
       const data = await res.json();
       // the Mac helper failed outright: it answers 200 with {ok:false}; keep what is on screen and say why
       if (data && data.ok === false) throw new Error(data.error || "The Mac could not read the Desk");
-      if (seq !== S.seq) return;
+      if (seq !== S.seq) return false;
       S.data = data;
       S.refreshedAt = Date.now(); // only a snapshot that arrived counts as a refresh
       // sections the Mac could not read come back empty and named in "errors": say so instead of showing "nothing"
       const errs = Object.entries((data && data.errors) || {});
       S.note = errs.length ? "The Mac could not read " + errs.map(([k, v]) => k + " (" + v + ")").join("; ") + "." : "";
+      shown = true;
     } catch (e) {
       if (e.status === 401) return showKey(e.message);
-      if (seq !== S.seq) return;
+      if (seq !== S.seq) return false;
       S.note = e.message || "Could not load the Desk";
     }
     S.loaded = true;
+    return shown;
   }
   // quiet: no reload or busy state (fire and forget, e.g. "seen" on open).
   async function act(body, quiet) {
@@ -89,6 +93,57 @@ const PhoneDesk = (() => {
     await load();
     rerender();
     return out;
+  }
+  // An optimistic change (a tick, a star, a read mark) already drawn: send it, and if the Mac didn't save it,
+  // show what the Mac really has and say why, instead of letting the next poll flip it back with no word.
+  // Reload rather than undo locally (with two taps in flight a local undo can restore the wrong value), only
+  // once every save in flight has answered, and again if a tap started during the reload (each tap bumps S.seq,
+  // so a reload, or a poll, begun before it is discarded instead of painting a snapshot without it).
+  // If the reload fails too, each failed change is undone on screen, newest tap first, and only where nothing
+  // changed that value since (setLocal's guard), so a change that did save stays.
+  let inflight = 0, failed = "", reconciling = false, undos = [], taps = 0;
+  const idle = () => new Promise((r) => setTimeout(r, 50));
+  // Set obj[key] = v on screen; returns its undo. Each change to the same obj+key gets the next generation (kept in a
+  // side map, not on the task). An undo puts the old value back only while its own change is still the newest one
+  // standing, then steps the generation back, so failed taps unwind newest first and a later tap that saved is never
+  // undone by an older failed one (whatever the values are).
+  const GEN = new WeakMap();
+  function setLocal(obj, key, v) {
+    const keys = GEN.get(obj) || {};
+    GEN.set(obj, keys);
+    const prev = keys[key] || 0, mine = prev + 1;
+    const old = obj[key];
+    keys[key] = mine;
+    obj[key] = v;
+    return () => { if (keys[key] === mine) { obj[key] = old; keys[key] = prev; } };
+  }
+  async function save(body, undo) {
+    const n = ++taps; // tap order: undos run newest tap first, whatever order the answers came back in
+    inflight++;
+    S.seq++;
+    const out = await act(body, true);
+    inflight--;
+    if (!(out && out.ok !== false)) {
+      failed = (out && out.error) || "That change didn't reach the Mac";
+      if (undo) undos.push([n, undo]);
+    }
+    if (inflight || !failed || reconciling) return;
+    reconciling = true;
+    let shown = false;
+    while (!shown) {
+      while (inflight) await idle();
+      const seq = S.seq;
+      const ok = await load();
+      if (ok === true) { shown = true; break; }
+      if (S.seq === seq + 1) break; // not superseded: the reload itself failed
+    }
+    if (!shown) for (const [, u] of undos.sort((a, b) => b[0] - a[0])) u();
+    undos = [];
+    const note = failed;
+    failed = "";
+    reconciling = false;
+    S.note = shown ? note : note + ". The Desk could not reload either, so that change was undone on screen; it shows the Mac's state again at the next refresh.";
+    rerender();
   }
   let ROOT = null;
   // Not while typing in the Add box: a redraw would drop what is being typed.
@@ -139,11 +194,11 @@ const PhoneDesk = (() => {
     top.append(el("span", "desk-kind k-" + k[0], k[1]));
     row.append(top, el("div", "desk-head", r.headline || ""), el("div", "desk-body", r.body || ""));
     if (r.unread) {
-      const mark = btn("desk-mini", "Mark read", () => { r.unread = false; rerender(); act({ action: "recap_read", ids: [r.id], read: true }, true); });
+      const mark = btn("desk-mini", "Mark read", () => { const u = setLocal(r, "unread", false); rerender(); save({ action: "recap_read", ids: [r.id], read: true }, u); });
       row.append(mark);
     }
     row.addEventListener("click", () => {
-      if (r.unread) { r.unread = false; act({ action: "recap_read", ids: [r.id], read: true }, true); }
+      if (r.unread) save({ action: "recap_read", ids: [r.id], read: true }, setLocal(r, "unread", false));
       openChat(r.session);
     });
     return row;
@@ -163,9 +218,9 @@ const PhoneDesk = (() => {
       }));
       buttons.append(btn("desk-btn", "Mark all read", () => {
         const ids = unread.map((r) => r.id);
-        unread.forEach((r) => { r.unread = false; });
+        const us = unread.map((r) => setLocal(r, "unread", false));
         rerender();
-        act({ action: "recap_read", ids, read: true }, true);
+        save({ action: "recap_read", ids, read: true }, () => us.forEach((u) => u()));
       }));
     }
     if (unread.length) card.append(buttons);
@@ -177,7 +232,7 @@ const PhoneDesk = (() => {
         if ((it.chats || []).length) {
           li.append(el("div", "desk-dim", it.chats.map((c) => c.source).join(" · ") + " ›"));
           li.addEventListener("click", () => {
-            act({ action: "recap_read", ids: it.ids || [], read: true }, true);
+            save({ action: "recap_read", ids: it.ids || [], read: true });
             li.classList.add("opened");
             openChat(it.chats[0].session);
           });
@@ -264,20 +319,20 @@ const PhoneDesk = (() => {
   function taskRow(t) {
     const row = el("div", "session desk-task" + (t.done ? " done" : ""));
     const top = el("div", "row");
-    const box = btn("desk-check", "", () => { t.done = !t.done; rerender(); act({ action: "task_update", id: t.id, done: t.done }, true); });
+    const box = btn("desk-check", "", () => { const u = setLocal(t, "done", !t.done); rerender(); save({ action: "task_update", id: t.id, done: t.done }, u); });
     box.setAttribute("aria-label", t.done ? "Mark not done" : "Mark done");
     top.append(box, el("span", "name", t.title || ""));
     const steps = t.steps || [];
     if (steps.length) top.append(el("span", "desk-pill", steps.filter((s) => s.ok).length + "/" + steps.length));
     const du = due(t);
     if (du) top.append(el("span", "desk-pill " + du.cls, du.text));
-    const star = btn("desk-star" + (t.myday ? " on" : ""), t.myday ? "★" : "☆", () => { t.myday = !t.myday; rerender(); act({ action: "task_update", id: t.id, myday: t.myday }, true); });
+    const star = btn("desk-star" + (t.myday ? " on" : ""), t.myday ? "★" : "☆", () => { const u = setLocal(t, "myday", !t.myday); rerender(); save({ action: "task_update", id: t.id, myday: t.myday }, u); });
     star.setAttribute("aria-label", t.myday ? "Remove from My Day" : "Add to My Day");
     top.append(star);
     row.append(top);
     if (S.open === "t:" + t.id) {
       steps.forEach((s, i) => {
-        const st = btn("desk-substep" + (s.ok ? " ok" : ""), s.t || "", () => { s.ok = !s.ok; rerender(); act({ action: "task_update", id: t.id, step: i }, true); });
+        const st = btn("desk-substep" + (s.ok ? " ok" : ""), s.t || "", () => { const u = setLocal(s, "ok", !s.ok); rerender(); save({ action: "task_update", id: t.id, step: i }, u); });
         row.append(st);
       });
       if (t.note) row.append(el("div", "desk-dim desk-note", t.note));
