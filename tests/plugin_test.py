@@ -156,7 +156,9 @@ t4.join(10)
 check("timeout leaves no marker", wait_for(lambda: not markers()))
 check("timeout is unresolved", out4["d"]["resolved"] is False)
 
-# 7. Phone runs (api_server) get no marker: their card comes from the run stream.
+# 7. Phone runs (api_server): their card comes from the run stream, so the marker
+# is flagged phone_run (serve.py doesn't list it; Hermes Desk shows the chat as
+# waiting on an approval instead of Working, F-0095) and goes when answered.
 from gateway.session_context import clear_session_vars, set_session_vars  # noqa: E402
 
 holder = {}
@@ -175,9 +177,87 @@ def api_run():
 t5 = threading.Thread(target=api_run, daemon=True)
 t5.start()
 time.sleep(1.5)
-check("no marker for a phone-started run", not markers())
+found5 = wait_for(lambda: markers())
+m5 = [json.load(open(os.path.join(pending_dir, n))) for n in markers()]
+check("a phone-started run gets a marker flagged phone_run",
+      found5 and len(m5) == 1 and m5[0].get("phone_run") is True and m5[0].get("session_key") == "sess-e")
+# r2 (openai): a decision file can't answer a phone-started run's approval (only the run stream can)
+rid5 = markers()[0][:-5] if markers() else ""
+if rid5:
+    decide(rid5, "once")
+time.sleep(2.5)
+check("a decision file doesn't answer a phone-started run's approval",
+      rid5 and "d" not in holder and len(markers()) == 1 and rid5 in {e.get("request_id") for e in approval.list_gateway_approvals("sess-e")})
 approval.resolve_gateway_approval("sess-e", "deny")
 t5.join(5)
+check("the phone-run marker goes when it is answered", wait_for(lambda: not markers()))
+if rid5 and os.path.exists(os.path.join(decisions_dir, rid5 + ".json")):
+    os.remove(os.path.join(decisions_dir, rid5 + ".json"))
+
+# 7b. r3 (openai): the prompt ends while its marker is being written (the worker's
+# reconcile drops it from _mine first): the late marker is removed, not left behind.
+plug = sys.modules["hermes_plugins.phone_approvals"]
+_real_write = plug._write_json
+raced = []
+
+
+def _write_after_answer(path, data):
+    rid = data.get("request_id")
+    if rid and not raced:
+        raced.append(rid)
+        approval.resolve_gateway_approval("sess-race", "deny")
+        plug._reconcile(only_key="sess-race")  # what post_approval_response runs
+    _real_write(path, data)
+
+
+plug._write_json = _write_after_answer
+try:
+    t7b, out7b = raise_approval("sess-race", "rm -rf z", [])
+    t7b.join(10)
+finally:
+    plug._write_json = _real_write
+check("r3 a marker written after its prompt ended is removed", raced and "d" in out7b and wait_for(lambda: not markers()))
+
+# 7c. r4 (openai, opus, fable): the write lands after reconcile removed the (not yet written) marker file but before it
+# dropped the id from _mine; the check right after the write must still catch it.
+_real_remove, _real_live = plug._remove, plug._live_ids
+ev = {"removed": threading.Event(), "written": threading.Event()}
+rec = {}
+
+
+def _paused_remove(path):
+    _real_remove(path)
+    if threading.current_thread() is rec.get("t") and path.endswith(".json") and os.path.dirname(path) == pending_dir:
+        ev["removed"].set()
+        ev["written"].wait(3)
+        time.sleep(0.3)  # the publisher's post-write check runs in here
+
+
+def _write_mid_reconcile(path, data):
+    if data.get("session_key") == "sess-race2" and "t" not in rec:
+        plug._live_ids = lambda key: set() if key == "sess-race2" else _real_live(key)  # the prompt has ended
+        rec["t"] = threading.Thread(target=plug._reconcile, kwargs={"only_key": "sess-race2"}, daemon=True)
+        rec["t"].start()
+        ev["removed"].wait(3)
+    _real_write(path, data)
+    ev["written"].set()
+
+
+plug._remove, plug._write_json = _paused_remove, _write_mid_reconcile
+try:
+    t7c, out7c = raise_approval("sess-race2", "rm -rf w", [])
+    wait_for(lambda: ev["written"].is_set())
+    if rec.get("t"):
+        rec["t"].join(5)
+    left7c = markers()
+finally:
+    plug._remove, plug._write_json, plug._live_ids = _real_remove, _real_write, _real_live
+check("r4 a marker written while reconcile is between removing the file and forgetting the id is removed",
+      ev["removed"].is_set() and left7c == [])
+approval.resolve_gateway_approval("sess-race2", "deny")
+t7c.join(10)
+for name in markers():
+    os.remove(os.path.join(pending_dir, name))
 
 # 8. Clarify questions, through Hermes's real clarify tool and desktop bridge
 # (tools.clarify_tool -> tui_gateway.server._clarify_block -> server_requests).

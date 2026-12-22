@@ -44,6 +44,9 @@ _lock = threading.Lock()
 # captured in the hook, inside the turn's profile scope; the worker thread
 # runs outside it.
 _mine = {}
+# request ids of phone-started runs (F-0095): their marker is only for Hermes Desk; the phone answers them through
+# the run stream, so a decision file is never applied to them
+_phone_runs = set()
 _worker: list = [None]
 _last_sweep = [0.0]
 
@@ -117,9 +120,10 @@ def _on_request(session_key="", coalesced=False, **kwargs):
     # A coalesced follower adds no prompt of its own; its leader already has a marker.
     if coalesced or not session_key:
         return
-    # Replies the phone started have their own card on the run stream.
-    if _session_env("HERMES_SESSION_PLATFORM") == "api_server":
-        return
+    # Replies the phone started have their own card on the run stream: their marker is flagged
+    # phone_run so the phone proxy doesn't list it a second time, while Hermes Desk can still
+    # show the chat as waiting on an approval instead of Working (F-0095).
+    phone_run = _session_env("HERMES_SESSION_PLATFORM") == "api_server"
     phone_id = _phone_id(session_key, kwargs.get("session_id") or _session_env("HERMES_SESSION_ID"))
     if not phone_id:
         return  # the phone could not tell which chat it belongs to
@@ -136,6 +140,8 @@ def _on_request(session_key="", coalesced=False, **kwargs):
                and e["request_id"] not in _mine]
         for entry in new:
             _mine[entry["request_id"]] = (session_key, pending_dir, decisions_dir)
+            if phone_run:
+                _phone_runs.add(entry["request_id"])
     source = _session_env("HERMES_SESSION_SOURCE") or _session_env("HERMES_SESSION_PLATFORM")
     for entry in new:
         rid = entry["request_id"]
@@ -149,10 +155,17 @@ def _on_request(session_key="", coalesced=False, **kwargs):
             "description": str(entry.get("description") or "")[:500],
             "smart_denied": bool(entry.get("smart_denied")),
         }
+        if phone_run:
+            marker["phone_run"] = True
+        path = os.path.join(pending_dir, rid + ".json")
         try:
-            _write_json(os.path.join(pending_dir, rid + ".json"), marker)
+            _write_json(path, marker)
         except OSError:
             logger.debug("phone-approvals: could not write marker", exc_info=True)
+        with _lock:
+            gone = rid not in _mine
+        if gone:  # the prompt ended (and was reconciled) while the marker was being written
+            _remove(path)
     if new:
         _ensure_worker()
 
@@ -189,17 +202,22 @@ def _reconcile(only_key=None):
         decision = os.path.join(decisions_dir, rid + ".json")
         live = rid in _live_ids(key)
         if live and only_key is None and os.path.exists(decision):
-            choice = _read_choice(decision)
+            with _lock:
+                phone_run = rid in _phone_runs
+            choice = "" if phone_run else _read_choice(decision)
             _remove(decision)
             if choice:
                 resolved = resolve_gateway_approval(key, choice, request_id=rid)
                 logger.info("phone-approvals: %s from the phone (%d resolved)", choice, resolved)
                 live = rid in _live_ids(key)
         if not live:
-            _remove(os.path.join(pending_dir, rid + ".json"))
-            _remove(decision)
+            # forget the id first: a marker the request hook writes after this sees it gone and removes it itself,
+            # and one written before it is removed here
             with _lock:
                 _mine.pop(rid, None)
+                _phone_runs.discard(rid)
+            _remove(os.path.join(pending_dir, rid + ".json"))
+            _remove(decision)
     with _lock:
         return bool(_mine)
 

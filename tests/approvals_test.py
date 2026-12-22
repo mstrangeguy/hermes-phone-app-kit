@@ -75,6 +75,13 @@ def marker(rid, key, pid, created):
 
 marker(RID, "root", os.getpid(), now - 5)
 marker(DEAD, "root", 999999, now - 5)
+PHONE_RUN = "d" * 32  # a phone-started run's approval (F-0095): the phone's card comes from the run stream
+marker(PHONE_RUN, "root", os.getpid(), now - 6)
+with open(os.path.join(base, "pending", PHONE_RUN + ".json")) as handle:
+    _pr = json.load(handle)
+_pr["phone_run"] = True
+with open(os.path.join(base, "pending", PHONE_RUN + ".json"), "w") as handle:
+    json.dump(_pr, handle)
 with open(os.path.join(base, "pending", "../evil.json".replace("/", "_")), "w") as handle:
     handle.write("{}")
 
@@ -115,7 +122,9 @@ def call(method, path, body=None, login="owner@example.com", key="test-key-123",
 status, body = call("GET", "/phone-api/active")
 data = json.loads(body)
 check("active 200", status == 200)
-check("one live approval listed (dead pid and bad name skipped)", [a["request_id"] for a in data["approvals"]] == [RID])
+check("one live approval listed (dead pid, bad name and phone-run marker skipped)", [a["request_id"] for a in data["approvals"]] == [RID])
+check("a phone-run marker can't be answered here", call("POST", "/phone-api/approvals/decide",
+      {"request_id": PHONE_RUN, "choice": "once"})[0] == 409)
 check("approval carries the lineage", set(data["approvals"][0]["sessions"]) == {"root", "tip"})
 check("phone choices only once/deny", data["approvals"][0]["choices"] == ["once", "deny"])
 check("session marked approval", data["active"]["tip"]["state"] == "approval")

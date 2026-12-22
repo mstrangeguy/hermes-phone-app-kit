@@ -851,6 +851,8 @@ def desktop_approvals(base=None):
             continue
         if not isinstance(marker, dict) or marker.get("request_id") != rid:
             continue
+        if marker.get("phone_run"):
+            continue  # a phone-started run: its card and answer come from the run stream (F-0095)
         if not SESSION_ID.match(str(marker.get("session_key") or "")) or not pid_alive(marker.get("pid")):
             continue
         out.append({
