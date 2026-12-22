@@ -58,16 +58,20 @@ const PhoneDesk = (() => {
       const res = await api("/phone-api/desk");
       if (!res.ok) throw new Error(await errorMessage(res));
       const data = await res.json();
+      // the Mac helper failed outright: it answers 200 with {ok:false}; keep what is on screen and say why
+      if (data && data.ok === false) throw new Error(data.error || "The Mac could not read the Desk");
       if (seq !== S.seq) return;
       S.data = data;
-      S.note = "";
+      S.refreshedAt = Date.now(); // only a snapshot that arrived counts as a refresh
+      // sections the Mac could not read come back empty and named in "errors": say so instead of showing "nothing"
+      const errs = Object.entries((data && data.errors) || {});
+      S.note = errs.length ? "The Mac could not read " + errs.map(([k, v]) => k + " (" + v + ")").join("; ") + "." : "";
     } catch (e) {
       if (e.status === 401) return showKey(e.message);
       if (seq !== S.seq) return;
       S.note = e.message || "Could not load the Desk";
     }
     S.loaded = true;
-    S.refreshedAt = Date.now();
   }
   // quiet: no reload or busy state (fire and forget, e.g. "seen" on open).
   async function act(body, quiet) {
