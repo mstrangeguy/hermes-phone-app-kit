@@ -305,6 +305,21 @@ function snap() {
   button("‹ Bot Recap").click();
   check("Bot Recap: back", text().includes("title L1"));
 
+  // time buttons filter what waits and what is open too; urgent and due lines stay; the rest is counted, one tap away
+  await bot("recaps");
+  const old = { last: now - 90000, changed: now - 90000 };
+  D.state.data.bots.lines = [line("L6", "you", Object.assign({ due: now - 60, pin: true }, old)), line("L1", "you"), line("L7", "you", old), line("L8", "you", old),
+    line("L9", "open", old), line("L10", "you", { due: now + 5 * 86400, due_day: true, pin: false })];
+  D.state.older = {}; D.render(root);
+  check("time button: older lines are left out and counted", !text().includes("title L7") && !!button("Show 2 older") && text().includes("Needs you · 3"), text());
+  check("time button: a due line stays whatever its age, and says so", text().includes("title L6") && text().includes("Overdue: today"), text());
+  check("time button: a due day has no clock time", !!find(root, (e) => e.className === "desk-due" && /^Due \w{3}, \w{3} \d+$/.test(e.textContent)), text());
+  check("time button: a group with only older lines says so", text().includes("Nothing new in this time.") && !!button("Show 1 older"));
+  button("Show 2 older").click();
+  check("time button: older lines are one tap away", text().includes("title L7") && text().includes("title L8") && !!button("Hide older ones"));
+  find(root, (e) => (e.className || "").includes("desk-line st-you")).click();
+  check("a line with one post doesn't repeat it as history", !text().includes("post L6"));
+
   await bot("recaps", { ok: false, error: "That chat is open on another Mac, so nothing was sent." });
   find(root, (e) => (e.className || "").includes("desk-line st-you")).click();
   type("yes");

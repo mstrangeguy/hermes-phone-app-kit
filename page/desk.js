@@ -7,7 +7,7 @@
 
 const PhoneDesk = (() => {
   const S = { data: null, tab: "recaps", listAll: false, open: "", catchup: null, busy: "", note: "", loaded: false, seq: 0,
-    range: "today", drafts: {}, replyErr: {}, sending: "" };
+    range: "today", drafts: {}, replyErr: {}, sending: "", older: {} };
   try {
     S.tab = localStorage.getItem("hermes.phone.deskTab") || "recaps";
     S.range = localStorage.getItem("hermes.phone.deskRange") || "today";
@@ -243,6 +243,11 @@ const PhoneDesk = (() => {
     else S.replyErr[id] = (out && out.error) || "The Mac did not answer. Check the chat before sending it again.";
     rerender(true);
   }
+  function dueText(l) {
+    const d = new Date(l.due * 1000);
+    const day = d.toDateString() === new Date().toDateString() ? "today" : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    return l.due_day ? day : day + " " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
   function lineRow(l) {
     const open = S.open === "b:" + l.id;
     const row = el("div", "session desk-line st-" + l.state + (open ? " open" : ""));
@@ -257,12 +262,16 @@ const PhoneDesk = (() => {
     if (l.answer) row.append(el("div", "desk-answered" + (l.state === "you" || l.answer.unconfirmed ? " late" : ""), "You answered " + when(l.answer.at) + ": “" + l.answer.text + "”" +
       (l.answer.unconfirmed ? " (not confirmed; check Bot Chat)" : l.state === "you" ? ". No update from Bot Chat since." : "")));
     const meta = el("div", "desk-meta");
+    if (l.due) {
+      const over = l.due < Date.now() / 1000;
+      meta.append(el("b", "desk-due" + (over ? " over" : ""), (over ? "Overdue: " : "Due ") + dueText(l)));
+    }
     if (l.new && l.state !== "done") meta.append(el("b", "", "New"));
     meta.append(el("span", "", when(l.last) + " · " + (l.area || "") + ", " + l.n + (l.n === 1 ? " post" : " posts")));
     row.append(meta);
     if (open) {
       const tl = el("div", "desk-timeline");
-      (l.ups || []).slice(-6).forEach((u) => { const r = el("div", ""); r.append(el("span", "desk-time", when(u.at)), el("span", "", u.h || "")); tl.append(r); });
+      if ((l.ups || []).length > 1) l.ups.slice(-6).forEach((u) => { const r = el("div", ""); r.append(el("span", "desk-time", when(u.at)), el("span", "", u.h || "")); tl.append(r); });
       row.append(tl);
       const chat = (bots() || {}).chat;
       if (chat) row.append(replyBox(l.id, "bots_answer", l.state === "you" ? "Answer in Bot Chat" : "Ask Bot Chat about this"));
@@ -296,8 +305,20 @@ const PhoneDesk = (() => {
       xs.forEach((l) => root.append(lineRow(l)));
       if (!xs.length) root.append(el("div", "desk-dim desk-pad", none));
     };
-    group("needs", "Needs you", by("you"), "Nothing is waiting on you.");
-    group("working", "Still open", by("open"), "Nothing else is open.");
+    // The time button filters by the time a line shows. Urgent and due lines (pin) always stay, and what is left out is
+    // counted and one tap away.
+    const windowed = (cls, name, all, none) => {
+      const now = all.filter((l) => l.pin || l.last >= r.from);
+      const rest = all.filter((l) => !now.includes(l));
+      group(cls, name, now, all.length ? "Nothing new in this time." : none);
+      if (!rest.length) return;
+      const bar = el("div", "desk-buttons desk-pad");
+      bar.append(btn("desk-btn", S.older[cls] ? "Hide older ones" : "Show " + rest.length + " older", () => { S.older[cls] = !S.older[cls]; rerender(true); }));
+      root.append(bar);
+      if (S.older[cls]) rest.forEach((l) => root.append(lineRow(l)));
+    };
+    windowed("needs", "Needs you", by("you"), "Nothing is waiting on you.");
+    windowed("working", "Still open", by("open"), "Nothing else is open.");
     group("done", "Resolved", S.botsDone ? done : done.filter((l) => l.urgent), done.length ? "" : "Nothing was resolved in this time.");
     const routine = done.filter((l) => !l.urgent).length;
     const foot = el("div", "desk-buttons desk-pad");

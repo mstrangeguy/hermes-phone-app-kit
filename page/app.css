@@ -1066,6 +1066,8 @@ div.status-card { cursor: default; }
 .desk-line.st-done .desk-urgent { color: var(--muted-fg); }
 .desk-meta { margin-top: 2px; font-size: 12px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
 .desk-meta b { margin-right: 6px; color: var(--primary); }
+.desk-meta b.desk-due { color: #f59e0b; }
+.desk-meta b.desk-due.over { color: var(--danger); }
 .desk-answered { margin-top: 2px; font-size: 13px; color: #3fb950; }
 .desk-answered.late { color: #f59e0b; }
 .desk-timeline { margin: 8px 0 2px; font-size: 13px; color: var(--muted-fg); }
