@@ -6,8 +6,12 @@
 "use strict";
 
 const PhoneDesk = (() => {
-  const S = { data: null, tab: "recaps", listAll: false, open: "", catchup: null, busy: "", note: "", loaded: false, seq: 0 };
-  try { S.tab = localStorage.getItem("hermes.phone.deskTab") || "recaps"; } catch (e) { /* private mode */ }
+  const S = { data: null, tab: "recaps", listAll: false, open: "", catchup: null, busy: "", note: "", loaded: false, seq: 0,
+    range: "today", drafts: {}, replyErr: {}, sending: "" };
+  try {
+    S.tab = localStorage.getItem("hermes.phone.deskTab") || "recaps";
+    S.range = localStorage.getItem("hermes.phone.deskRange") || "today";
+  } catch (e) { /* private mode */ }
 
   // ------------------------------------------------------------ helpers
   function el(tag, cls, text) {
@@ -156,18 +160,21 @@ const PhoneDesk = (() => {
     rerender();
   }
   let ROOT = null;
-  // Not while typing in the Add box: a redraw would drop what is being typed.
-  function rerender() {
+  // Not while typing in the Add box: a redraw would drop what is being typed. Nor while an answer box has the
+  // keyboard (its text is kept, but a redraw would close the keyboard), unless a tap asked for it (force).
+  function rerender(force) {
     if (!ROOT || ROOT.closest("[hidden]")) return;
     const a = document.activeElement;
     if (a && a.tagName === "INPUT" && ROOT.contains(a) && a.value) return;
+    if (!force && a && a.tagName === "TEXTAREA" && ROOT.contains(a)) return;
     render(ROOT);
   }
 
   // ------------------------------------------------------------ counts
   function counts() {
     const d = S.data || {};
-    const recaps = (d.recaps || []).filter((r) => r.unread).length + (d.older_unread || 0); // F-0111: the whole feed
+    const recaps = d.bots ? (d.bots.lines || []).filter((l) => l.state === "you").length // Bot Recap: what waits on the owner
+      : (d.recaps || []).filter((r) => r.unread).length + (d.older_unread || 0); // F-0111: the whole feed
     const needs = (d.chats || []).filter((c) => c.status === "needs").length;
     const now = ((d.focus || {}).items || []).filter((f) => f.group === "now").length;
     const late = (d.list || []).filter((t) => !t.done && t.due && new Date(t.due) < new Date()).length;
@@ -180,8 +187,8 @@ const PhoneDesk = (() => {
     const c = counts();
     const row = el("div", "desk-tabs");
     for (const [id, label, key] of TABS) {
-      const b = btn("desk-tab" + (S.tab === id ? " on" : ""), label, () => {
-        S.tab = id; S.open = "";
+      const b = btn("desk-tab" + (S.tab === id ? " on" : ""), id === "recaps" && bots() ? "Bot Recap" : label, () => {
+        S.tab = id; S.open = ""; S.allRecaps = false;
         try { localStorage.setItem("hermes.phone.deskTab", id); } catch (e) { /* */ }
         rerender();
         ROOT.scrollTop = 0;
@@ -190,6 +197,113 @@ const PhoneDesk = (() => {
       row.append(b);
     }
     return row;
+  }
+
+  // ------------------------------------------------------------ bot recap
+  // One line per issue in Bot Chat, grouped on the Mac ("bots" in the snapshot; a helper without it, or one that could
+  // not read it, leaves the plain Recaps tab). An answer typed here is posted in Bot Chat by the Mac.
+  const bots = () => (S.data || {}).bots || null;
+  function botsLook() { // "since you last looked" moves on once per visit; the Mac decides what counts as one
+    if (!bots() || Date.now() - (S.looked || 0) < 10 * 60e3) return;
+    S.looked = Date.now();
+    act({ action: "bots_look" }, true);
+  }
+  // The text stays in S.drafts until it was sent, so a redraw, another tab or a failed send never loses it.
+  function replyBox(id, action, hint) {
+    const box = el("form", "desk-reply");
+    const input = el("textarea");
+    input.rows = 1;
+    input.placeholder = hint;
+    input.setAttribute("aria-label", hint);
+    input.maxLength = 4000;
+    input.value = S.drafts[id] || "";
+    const sending = S.sending === id;
+    input.disabled = sending;
+    // about 30 characters fit on a line of the box; it grows by rows (this file sets no inline styles)
+    const grow = () => { input.rows = Math.min(6, input.value.split("\n").reduce((n, t) => n + 1 + Math.floor(t.length / 30), 0)); };
+    grow();
+    input.addEventListener("input", () => { S.drafts[id] = input.value; grow(); });
+    input.addEventListener("click", (ev) => ev.stopPropagation());
+    const go = btn("desk-btn primary", sending ? "Sending…" : "Send", () => sendReply(id, action));
+    box.addEventListener("submit", (ev) => ev.preventDefault());
+    box.append(input, go);
+    if (S.replyErr[id]) box.append(el("div", "note-line", S.replyErr[id]));
+    return box;
+  }
+  async function sendReply(id, action) {
+    const text = (S.drafts[id] || "").trim();
+    if (!text || S.sending) return;
+    S.sending = id;
+    delete S.replyErr[id];
+    rerender(true);
+    const out = await act({ action, id, text }, true);
+    S.sending = "";
+    if (out && out.ok !== false) { S.drafts[id] = ""; S.open = ""; S.note = ""; await load(); }
+    // no answer from the Mac is not "nothing was sent": the message may be in the chat already
+    else S.replyErr[id] = (out && out.error) || "The Mac did not answer. Check the chat before sending it again.";
+    rerender(true);
+  }
+  function lineRow(l) {
+    const open = S.open === "b:" + l.id;
+    const row = el("div", "session desk-line st-" + l.state + (open ? " open" : ""));
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-expanded", String(open));
+    row.tabIndex = 0;
+    const head = el("div", "desk-head");
+    if (l.urgent) head.append(el("span", "desk-urgent", l.state === "done" ? "Was urgent" : "Urgent"));
+    head.append(el("span", "", l.title || ""));
+    row.append(head);
+    if (l.detail) row.append(el("div", "desk-body", l.detail));
+    if (l.answer) row.append(el("div", "desk-answered" + (l.state === "you" || l.answer.unconfirmed ? " late" : ""), "You answered " + when(l.answer.at) + ": “" + l.answer.text + "”" +
+      (l.answer.unconfirmed ? " (not confirmed; check Bot Chat)" : l.state === "you" ? ". No update from Bot Chat since." : "")));
+    const meta = el("div", "desk-meta");
+    if (l.new && l.state !== "done") meta.append(el("b", "", "New"));
+    meta.append(el("span", "", when(l.last) + " · " + (l.area || "") + ", " + l.n + (l.n === 1 ? " post" : " posts")));
+    row.append(meta);
+    if (open) {
+      const tl = el("div", "desk-timeline");
+      (l.ups || []).slice(-6).forEach((u) => { const r = el("div", ""); r.append(el("span", "desk-time", when(u.at)), el("span", "", u.h || "")); tl.append(r); });
+      row.append(tl);
+      const chat = (bots() || {}).chat;
+      if (chat) row.append(replyBox(l.id, "bots_answer", l.state === "you" ? "Answer in Bot Chat" : "Ask Bot Chat about this"));
+      const b = el("div", "desk-buttons");
+      if (l.state !== "done") b.append(btn("desk-btn", "Mark resolved", () => { S.open = ""; act({ action: "bots_close", id: l.id, closed: true }); }));
+      if (l.closed) b.append(btn("desk-btn", "Put it back", () => { S.open = ""; act({ action: "bots_close", id: l.id, closed: false }); }));
+      if (chat) b.append(btn("desk-btn", "Open Bot Chat", () => openChat(chat)));
+      row.append(b);
+    }
+    row.addEventListener("click", () => { S.open = open ? "" : "b:" + l.id; rerender(true); });
+    return row;
+  }
+  function renderBots(root) {
+    const b = bots();
+    const r = (b.ranges || []).find((x) => x.k === S.range) || (b.ranges || [])[0] || { from: 0, posts: 0 };
+    const chips = el("div", "desk-ranges");
+    for (const x of b.ranges || []) {
+      chips.append(btn("desk-tab" + (x.k === r.k ? " on" : ""), x.label, () => {
+        S.range = x.k;
+        try { localStorage.setItem("hermes.phone.deskRange", x.k); } catch (e) { /* */ }
+        rerender(true);
+      }));
+    }
+    root.append(chips);
+    root.append(el("div", "desk-dim desk-pad", r.posts + (r.posts === 1 ? " post" : " posts") + " in Bot Chat since " + when(r.from) + "." + (b.waiting ? " " + b.waiting + " not sorted yet." : "")));
+    if (b.error) root.append(el("div", "note-line", "Sorting new posts is failing and will be retried: " + b.error));
+    const by = (s) => (b.lines || []).filter((l) => l.state === s);
+    const done = by("done").filter((l) => Math.max(l.changed || l.last, l.closed || 0) >= r.from);
+    const group = (cls, name, xs, none) => {
+      root.append(el("div", "desk-group g-" + cls, name + " · " + xs.length));
+      xs.forEach((l) => root.append(lineRow(l)));
+      if (!xs.length) root.append(el("div", "desk-dim desk-pad", none));
+    };
+    group("needs", "Needs you", by("you"), "Nothing is waiting on you.");
+    group("working", "Still open", by("open"), "Nothing else is open.");
+    group("done", "Resolved", S.botsDone ? done : done.filter((l) => l.urgent), done.length ? "" : "Nothing was resolved in this time.");
+    const routine = done.filter((l) => !l.urgent).length;
+    const foot = el("div", "desk-buttons desk-pad");
+    if (routine) foot.append(btn("desk-btn", S.botsDone ? "Hide routine ones" : "Show " + routine + " routine", () => { S.botsDone = !S.botsDone; rerender(true); }));
+    foot.append(btn("desk-btn", "Every recap, all chats", () => { S.allRecaps = true; rerender(true); ROOT.scrollTop = 0; }));
+    root.append(foot);
   }
 
   // ------------------------------------------------------------ recaps
@@ -262,6 +376,8 @@ const PhoneDesk = (() => {
     return card;
   }
   function renderRecaps(root) {
+    if (bots() && !S.allRecaps) return renderBots(root);
+    if (bots()) { const back = el("div", "desk-buttons desk-pad"); back.append(btn("desk-btn", "‹ Bot Recap", () => { S.allRecaps = false; rerender(true); })); root.append(back); }
     root.append(catchupCard());
     const rs = (S.data || {}).recaps || [];
     const unread = rs.filter((r) => r.unread), read = rs.filter((r) => !r.unread);
@@ -303,13 +419,27 @@ const PhoneDesk = (() => {
     else if (c.step && c.status !== "done") step = (c.status === "paused" ? "Stopped at: " : "Now: ") + c.step;
     if (step) row.append(el("div", "desk-step", step));
     if (c.said) row.append(el("div", "preview", c.said));
-    row.addEventListener("click", () => openChat(c.id));
+    // "todos" comes from a helper that can also post a reply: the card opens in place (task list, answer box)
+    if (!Array.isArray(c.todos)) { row.addEventListener("click", () => openChat(c.id)); return row; }
+    if (S.open === "c:" + c.id) {
+      if (c.todos.length) {
+        const ul = el("div", "desk-tasks");
+        c.todos.forEach((t) => ul.append(el("div", "t-" + t.s + (t.wait ? " wait" : "") + (t.err ? " err" : ""), t.c || "")));
+        row.append(ul);
+      }
+      if (!c.block) row.append(replyBox(c.id, "chat_reply", c.status === "working" ? "Goes in after this step" : "Reply in this chat"));
+      const b = el("div", "desk-buttons");
+      b.append(btn("desk-btn" + (c.block ? " primary" : ""), c.block ? "Open the chat to answer" : "Open chat", () => openChat(c.id)));
+      row.append(b);
+    }
+    row.addEventListener("click", () => { S.open = S.open === "c:" + c.id ? "" : "c:" + c.id; rerender(true); });
     return row;
   }
   function renderChats(root) {
     const d = S.data || {};
     if (d.gateway === false) root.append(el("div", "note-line", "The Hermes gateway didn't answer, so Working can't be shown."));
-    const cs = d.chats || [];
+    // Bot Chat is what Bot Recap covers: listed here only while it works or is blocked
+    const cs = (d.chats || []).filter((c) => !(d.bots && c.bot && (c.status === "done" || c.status === "paused")));
     for (const [k, label] of CG) {
       const xs = cs.filter((c) => c.status === k);
       if (!xs.length) continue;
@@ -440,6 +570,7 @@ const PhoneDesk = (() => {
     ROOT = root;
     const scroll = root.scrollTop;
     root.textContent = "";
+    if (S.tab === "recaps") botsLook();
     root.append(tabs());
     if (S.note) root.append(el("div", "note-line", S.note));
     if (!S.data) { root.append(el("div", "empty", S.loaded ? "Nothing to show." : "Loading…")); return; }

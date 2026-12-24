@@ -94,6 +94,8 @@ Store app and no cloud service. Setup and settings: [README.md](README.md).
   a short summary whose items open their chats), **Chats** by state (needs you, working, in background,
   paused, finished), **My list** (add, check off, My Day) and **Focus** (Done, Snooze, Re-rank all).
 - Recent alerts and failed cron jobs move to the end of Recaps.
+- **Bot Recap**, when the desk app sends `bots`: one line per issue in Bot Chat (Needs you, Still open,
+  Resolved) with an answer box, in place of Recaps; chats open in place with their task list and a reply box.
 
 ## Security
 

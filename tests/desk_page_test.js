@@ -276,6 +276,62 @@ function snap() {
   await poll; await quiet();
   check("F-0139 r4 a poll started between the saves and answered after the last: the screen keeps the last tap, like the Mac", task().steps[0].ok === false && STATE.snap.list[0].steps[0].ok === false, [task().steps[0].ok, STATE.snap.list[0].steps[0].ok]);
 
+  // Bot Recap: lines instead of the recap feed when the helper sends "bots"; answers go out once and are never lost
+  const now = Date.now() / 1000;
+  const line = (id, state, extra) => Object.assign({ id, title: "title " + id, detail: "", area: "Routers", state, urgent: false, new: false,
+    last: now - 60, changed: now - 60, n: 1, answer: null, closed: null, ups: [{ at: now - 60, h: "post " + id, s: state }] }, extra || {});
+  const withBots = () => Object.assign(snap(), { bots: { chat: "botchat", waiting: 0, error: "", ranges: [{ k: "2h", label: "Last 2 hours", from: now - 7200, posts: 4 }, { k: "today", label: "Today", from: now - 40000, posts: 9 }],
+    lines: [line("L1", "you"), line("L2", "open", { urgent: true }), line("L3", "done"), line("L4", "done", { urgent: true }), line("L5", "done", { last: now - 9000, changed: now - 9000 })] },
+    chats: [{ id: "c1", title: "chat c1", status: "paused", since: now, said: "", bar: "c.", todos: [{ c: "first step", s: "completed" }, { c: "second step", s: "pending" }] },
+      { id: "c2", title: "chat c2", status: "needs", block: "approval", since: now, said: "", bar: "", todos: [] },
+      { id: "botchat", title: "Bot Chat", status: "done", since: now, said: "", bar: "", todos: [], bot: true }] });
+  async function bot(tab, answer) {
+    await fresh(tab, answer || { ok: true });
+    STATE.snap = withBots(); STATE.posts = []; D.state.range = "2h"; D.state.botsDone = false; D.state.allRecaps = false; D.state.looked = Date.now(); D.state.drafts = {}; D.state.replyErr = {};
+    await D.load(); D.render(root);
+  }
+  const text = () => root.textContent;
+  const button = (label) => find(root, (e) => e.tagName === "BUTTON" && e.textContent === label);
+  const area = () => find(root, (e) => e.tagName === "TEXTAREA");
+  const type = (v) => { const a = area(); a.value = v; for (const f of a.listeners.input) f({}); };
+  await bot("recaps");
+  check("Bot Recap: shown instead of the feed, tab renamed", text().includes("title L1") && !text().includes("h1b1") && !!button("Bot Recap1"), text().slice(0, 200));
+  check("Bot Recap: badge counts what waits on the owner", D.counts().recaps === 1, D.counts());
+  check("Bot Recap: an urgent resolved line stays visible, routine ones fold", text().includes("title L4") && !text().includes("title L3") && !!button("Show 1 routine"));
+  button("Today").click();
+  check("Bot Recap: a wider time range counts the older resolved line", !!button("Show 2 routine"), text());
+  button("Every recap, all chats").click();
+  check("Bot Recap: the full feed is one tap away, and back", text().includes("h2"));
+  button("‹ Bot Recap").click();
+  check("Bot Recap: back", text().includes("title L1"));
+
+  await bot("recaps", { ok: false, error: "That chat is open on another Mac, so nothing was sent." });
+  find(root, (e) => (e.className || "").includes("desk-line st-you")).click();
+  type("yes");
+  STATE.delays = [30];
+  button("Send").click(); const again = button("Sending…"); if (again) again.click(); await quiet();
+  check("answer: two taps send once, with the line's id", STATE.posts.length === 1 && STATE.posts[0].action === "bots_answer" && STATE.posts[0].id === "L1" && STATE.posts[0].text === "yes", STATE.posts);
+  check("answer: a refusal says why and keeps the text", text().includes("nothing was sent") && area().value === "yes", area() && area().value);
+  STATE.answer = { ok: true }; button("Send").click(); await quiet();
+  check("answer: sent, box cleared, line closed", !area() && !D.state.drafts.L1, D.state.drafts);
+
+  await bot("recaps");
+  find(root, (e) => (e.className || "").includes("desk-line st-you")).click();
+  type("half typed"); document.activeElement = area();
+  const before = area(); D.rerender();
+  check("answer: a background refresh leaves the box being typed in alone", area() === before);
+  document.activeElement = null; D.rerender();
+  check("answer: the text survives a redraw", area().value === "half typed");
+
+  await bot("chats");
+  check("chats: a finished Bot Chat is left to Bot Recap", !text().includes("Bot Chat ") && text().includes("chat c1"));
+  find(root, (e) => (e.className || "").includes("desk-chat st-paused")).click();
+  check("chats: opens in place with its task list and a reply box", text().includes("second step") && !!area());
+  type("go on"); button("Send").click(); await quiet();
+  check("chats: reply posted to that chat", STATE.posts.some((p) => p.action === "chat_reply" && p.id === "c1" && p.text === "go on"), STATE.posts);
+  find(root, (e) => (e.className || "").includes("desk-chat st-needs")).click();
+  check("chats: no reply box while an approval is open", !area() && !!button("Open the chat to answer"));
+
   console.log("desk_page_test: " + passes + " passed, " + fails + " failed");
   process.exit(fails ? 1 : 0);
 })();

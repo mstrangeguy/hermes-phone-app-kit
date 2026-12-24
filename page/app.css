@@ -1055,3 +1055,32 @@ div.status-card { cursor: default; }
 .desk-note { margin: 4px 0 0 32px; }
 .desk-srcchip { flex: none; font-size: 10px; font-weight: 700; padding: 0 5px; line-height: 16px; border-radius: 4px; background: var(--muted); color: var(--muted-fg); }
 .desk-srcchip.src-mail { color: #4ea1f7; } .desk-srcchip.src-teams { color: #8b8cf0; } .desk-srcchip.src-cal { color: #3fb950; } .desk-srcchip.src-board { color: #f59e0b; }
+
+/* Desk: Bot Recap lines, answer boxes, task list on an opened chat card */
+.desk-ranges { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 8px 4px; }
+.desk-ranges .desk-tab { min-height: 38px; }
+.desk-group.g-paused { color: var(--muted-fg); }
+.desk-line .desk-head { margin-top: 0; }
+.desk-line.open, .desk-chat:has(.desk-reply) { background: var(--popover); }
+.desk-urgent { margin-right: 6px; padding: 0 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px currentColor; color: var(--danger); font-size: 11px; }
+.desk-line.st-done .desk-urgent { color: var(--muted-fg); }
+.desk-meta { margin-top: 2px; font-size: 12px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.desk-meta b { margin-right: 6px; color: var(--primary); }
+.desk-answered { margin-top: 2px; font-size: 13px; color: #3fb950; }
+.desk-answered.late { color: #f59e0b; }
+.desk-timeline { margin: 8px 0 2px; font-size: 13px; color: var(--muted-fg); }
+.desk-timeline > div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.desk-timeline > div:last-child { color: var(--fg); }
+.desk-reply { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 8px; }
+.desk-reply textarea { flex: 1; min-width: 0; min-height: 40px; box-sizing: border-box; resize: none; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; }
+.desk-reply textarea:focus { outline: none; border-color: var(--primary); }
+.desk-reply .desk-btn { min-height: 40px; }
+.desk-reply .note-line { flex-basis: 100%; padding: 2px 0 0; }
+.desk-tasks { margin: 8px 0 2px; font-size: 13.5px; color: var(--muted-fg); }
+.desk-tasks > div { position: relative; padding: 3px 0 3px 20px; }
+.desk-tasks > div::before { content: ""; position: absolute; left: 1px; top: 7px; width: 9px; height: 9px; border: 1.6px solid var(--muted-fg); border-radius: 50%; }
+.desk-tasks .t-completed::before { background: #3fb950; border-color: #3fb950; }
+.desk-tasks .t-in_progress { color: var(--fg); font-weight: 600; }
+.desk-tasks .t-in_progress::before { border-color: var(--primary); }
+.desk-tasks .wait::before { border-color: #f59e0b; }
+.desk-tasks .err::before { background: var(--danger); border-color: var(--danger); }

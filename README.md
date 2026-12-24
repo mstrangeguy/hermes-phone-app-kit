@@ -148,7 +148,7 @@ A read-only screen of cards, one per thing worth a glance. It is off until `conf
 
 For owners who run a desk app on the Mac (a to-do list plus a feed of what Hermes sent). It replaces the Status screen with four tabs: **Recaps**, **Chats**, **My list** and **Focus**. `config.json` names a local helper; the proxy runs it with one extra argument, no shell, with a time limit:
 
-- `<command...> snapshot` prints the screen's JSON: `recaps`, `chats`, `list`, `focus` (see `page/desk.js` for the fields it reads). The proxy adds the Status screen's **Recent alerts** and **Cron jobs** cards, shown at the end of Recaps.
+- `<command...> snapshot` prints the screen's JSON: `recaps`, `chats`, `list`, `focus` (see `page/desk.js` for the fields it reads). The proxy adds the Status screen's **Recent alerts** and **Cron jobs** cards, shown at the end of Recaps. A helper that also sends `bots` gets a **Bot Recap** tab in place of Recaps, one line per issue with an answer box, and chats sent with `todos` open in place with their task list and a reply box (extra actions: `bots_look`, `bots_answer`, `bots_close`, `chat_reply`).
 - `<command...> action` reads one JSON object on stdin (`{"action": "...", ...}`) and prints `{"ok": true}` or `{"ok": false, "error": "..."}`. The page sends `recap_read`, `chat_seen`, `task_add`, `task_update`, `focus`, `catchup` and `rerank`; the helper decides what each does.
 
 The helper's output is shown as plain text, never as HTML. The log names an action but never its content. The page refreshes the screen every 15 seconds while it is open.
