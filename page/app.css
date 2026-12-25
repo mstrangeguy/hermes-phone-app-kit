@@ -1086,3 +1086,16 @@ div.status-card { cursor: default; }
 .desk-tasks .t-in_progress::before { border-color: var(--primary); }
 .desk-tasks .wait::before { border-color: #f59e0b; }
 .desk-tasks .err::before { background: var(--danger); border-color: var(--danger); }
+/* Desk: which profile a box is from */
+.desk-ptag { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px 0 4px; border: 1px solid var(--border); border-radius: 5px; font-size: 10.5px; font-weight: 500; line-height: 1; letter-spacing: 0; text-transform: none; color: var(--muted-fg); white-space: nowrap; flex: none; }
+.desk-foot { display: flex; align-items: center; gap: 10px; }
+.desk-foot .preview { flex: 1; min-width: 0; }
+.desk-group:has(.desk-ptag) { display: flex; align-items: center; justify-content: space-between; }
+.desk-pinit { display: grid; place-items: center; width: 13px; height: 13px; border-radius: 3px; font-size: 8.5px; font-weight: 700; color: var(--pc); background: color-mix(in srgb, var(--pc) 22%, transparent); }
+.desk-phome { width: 11px; height: 11px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.6 1.2 7.6l.9 1L3 7.8V14h4v-4h2v4h4V7.8l.9.8.9-1z'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.6 1.2 7.6l.9 1L3 7.8V14h4v-4h2v4h4V7.8l.9.8.9-1z'/%3E%3C/svg%3E") center/contain no-repeat; }
+.desk-pinit.h0 { --pc: hsl(0 68% 58%); } .desk-pinit.h1 { --pc: hsl(15 68% 58%); } .desk-pinit.h2 { --pc: hsl(30 68% 58%); } .desk-pinit.h3 { --pc: hsl(45 68% 58%); }
+.desk-pinit.h4 { --pc: hsl(60 68% 58%); } .desk-pinit.h5 { --pc: hsl(75 68% 58%); } .desk-pinit.h6 { --pc: hsl(90 68% 58%); } .desk-pinit.h7 { --pc: hsl(105 68% 58%); }
+.desk-pinit.h8 { --pc: hsl(120 68% 58%); } .desk-pinit.h9 { --pc: hsl(135 68% 58%); } .desk-pinit.h10 { --pc: hsl(150 68% 58%); } .desk-pinit.h11 { --pc: hsl(165 68% 58%); }
+.desk-pinit.h12 { --pc: hsl(180 68% 58%); } .desk-pinit.h13 { --pc: hsl(195 68% 58%); } .desk-pinit.h14 { --pc: hsl(210 68% 58%); } .desk-pinit.h15 { --pc: hsl(225 68% 58%); }
+.desk-pinit.h16 { --pc: hsl(240 68% 58%); } .desk-pinit.h17 { --pc: hsl(255 68% 58%); } .desk-pinit.h18 { --pc: hsl(270 68% 58%); } .desk-pinit.h19 { --pc: hsl(285 68% 58%); }
+.desk-pinit.h20 { --pc: hsl(300 68% 58%); } .desk-pinit.h21 { --pc: hsl(315 68% 58%); } .desk-pinit.h22 { --pc: hsl(330 68% 58%); } .desk-pinit.h23 { --pc: hsl(345 68% 58%); }

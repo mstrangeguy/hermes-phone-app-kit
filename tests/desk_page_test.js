@@ -340,6 +340,15 @@ function snap() {
   check("answer: the text survives a redraw", area().value === "half typed");
 
   await bot("chats");
+  const tags = () => { let n = 0; const walk = (e) => { if ((e.className || "") === "desk-ptag") n++; (e.children || []).forEach(walk); }; walk(root); return n; };
+  check("profile tag: none when the helper doesn't say", tags() === 0, tags());
+  D.state.data.profile = { name: "ops", label: "Ops" }; D.rerender(true);
+  check("profile tag: on every chat, with the name and an initial", tags() === 3 && text().includes("OOps") && !!find(root, (e) => /^desk-pinit h\d+$/.test(e.className || "")), [tags(), text().slice(0, 300)]);
+  D.state.data.profile = { name: "default", label: "Main" }; D.rerender(true);
+  check("profile tag: the main profile has no initial", tags() === 3 && text().includes("Main") && !text().includes("DMain"), text().slice(0, 300));
+  D.state.tab = "recaps"; D.rerender(true);
+  check("profile tag: one on each Bot Recap group", tags() === 3, tags());
+  D.state.tab = "chats"; delete D.state.data.profile; D.rerender(true);
   check("chats: finished ones not seen yet come before paused ones", text().indexOf("Finished, not seen") > 0 && text().indexOf("Finished, not seen") < text().indexOf("Paused"), text().slice(0, 300));
   check("chats: a finished Bot Chat is left to Bot Recap", !text().includes("Bot Chat ") && text().includes("chat c1"));
   find(root, (e) => (e.className || "").includes("desk-chat st-paused")).click();

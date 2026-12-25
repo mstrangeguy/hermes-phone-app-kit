@@ -301,7 +301,7 @@ const PhoneDesk = (() => {
     const by = (s) => (b.lines || []).filter((l) => l.state === s);
     const done = by("done").filter((l) => Math.max(l.changed || l.last, l.closed || 0) >= r.from);
     const group = (cls, name, xs, none) => {
-      root.append(el("div", "desk-group g-" + cls, name + " · " + xs.length));
+      root.append(groupHead(cls, name + " · " + xs.length));
       xs.forEach((l) => root.append(lineRow(l)));
       if (!xs.length) root.append(el("div", "desk-dim desk-pad", none));
     };
@@ -427,6 +427,26 @@ const PhoneDesk = (() => {
     for (const ch of code || "") b.append(el("span", ch === "." ? "" : "s-" + ch));
     return b;
   }
+  // The profile the data came from (snapshot "profile"; an older helper sends none): a house for the main one, a colored
+  // initial for the rest, as in Hermes Desktop.
+  function profileTag() {
+    const p = (S.data || {}).profile;
+    if (!p || !p.name) return null;
+    const tag = el("span", "desk-ptag"), main = p.name === "default";
+    const mark = el("span", main ? "desk-phome" : "desk-pinit", main ? "" : Array.from(p.name.trim())[0].toUpperCase());
+    if (!main) {
+      let x = 0;
+      for (let i = 0; i < p.name.length; i++) x = (x * 31 + p.name.charCodeAt(i)) >>> 0;
+      mark.className += " h" + (Math.round((x % 360) / 15) % 24); // the nearest of 24 hues in app.css
+    }
+    tag.append(mark, el("span", "", p.label || p.name));
+    return tag;
+  }
+  function groupHead(cls, text) {
+    const g = el("div", "desk-group" + (cls ? " g-" + cls : ""), text), t = profileTag();
+    if (t) g.append(t);
+    return g;
+  }
   function chatRow(c) {
     const row = el("div", "session desk-chat st-" + c.status);
     row.setAttribute("role", "button");
@@ -439,7 +459,12 @@ const PhoneDesk = (() => {
     if (c.status === "needs") step = "Your step: " + (c.block === "approval" ? "answer the approval" : c.block === "question" ? "answer the question" : (c.failed ? "check the chat; send it again if you still need it" : (c.waiting_step || c.step || "")));
     else if (c.step && c.status !== "done") step = (c.status === "paused" ? "Stopped at: " : "Now: ") + c.step;
     if (step) row.append(el("div", "desk-step", step));
-    if (c.said) row.append(el("div", "preview", c.said));
+    const tag = profileTag();
+    if (tag) {
+      const foot = el("div", "desk-foot");
+      foot.append(el("div", "preview", c.said || ""), tag);
+      row.append(foot);
+    } else if (c.said) row.append(el("div", "preview", c.said));
     // "todos" comes from a helper that can also post a reply: the card opens in place (task list, answer box)
     if (!Array.isArray(c.todos)) { row.addEventListener("click", () => openChat(c.id)); return row; }
     if (S.open === "c:" + c.id) {
