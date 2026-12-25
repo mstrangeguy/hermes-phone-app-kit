@@ -414,7 +414,7 @@ const PhoneDesk = (() => {
   }
 
   // ------------------------------------------------------------ chats
-  const CG = [["needs", "Needs you"], ["working", "Working"], ["background", "In background"], ["paused", "Paused"], ["done", "Finished, not seen"]];
+  const CG = [["needs", "Needs you"], ["working", "Working"], ["background", "In background"], ["done", "Finished, not seen"], ["paused", "Paused"]];
   function chatLabel(c) {
     if (c.status === "needs") return (c.block === "approval" ? "Approval" : c.block === "question" ? "Question" : c.failed ? "Turn failed" : "Waiting") + " · " + age(c.since);
     if (c.status === "working") return "Working · " + age(c.since);

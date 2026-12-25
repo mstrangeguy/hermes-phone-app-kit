@@ -284,6 +284,7 @@ function snap() {
     lines: [line("L1", "you"), line("L2", "open", { urgent: true }), line("L3", "done"), line("L4", "done", { urgent: true }), line("L5", "done", { last: now - 9000, changed: now - 9000 })] },
     chats: [{ id: "c1", title: "chat c1", status: "paused", since: now, said: "", bar: "c.", todos: [{ c: "first step", s: "completed" }, { c: "second step", s: "pending" }] },
       { id: "c2", title: "chat c2", status: "needs", block: "approval", since: now, said: "", bar: "", todos: [] },
+      { id: "c3", title: "chat c3", status: "done", since: now, said: "", bar: "", todos: [] },
       { id: "botchat", title: "Bot Chat", status: "done", since: now, said: "", bar: "", todos: [], bot: true }] });
   async function bot(tab, answer) {
     await fresh(tab, answer || { ok: true });
@@ -339,6 +340,7 @@ function snap() {
   check("answer: the text survives a redraw", area().value === "half typed");
 
   await bot("chats");
+  check("chats: finished ones not seen yet come before paused ones", text().indexOf("Finished, not seen") > 0 && text().indexOf("Finished, not seen") < text().indexOf("Paused"), text().slice(0, 300));
   check("chats: a finished Bot Chat is left to Bot Recap", !text().includes("Bot Chat ") && text().includes("chat c1"));
   find(root, (e) => (e.className || "").includes("desk-chat st-paused")).click();
   check("chats: opens in place with its task list and a reply box", text().includes("second step") && !!area());
